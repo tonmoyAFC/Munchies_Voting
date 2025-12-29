@@ -1,3 +1,4 @@
+// server/controllers/voteController.js
 const crypto = require("crypto");
 const Vote = require("../models/Vote");
 const VoteCast = require("../models/VoteCast");
@@ -6,23 +7,18 @@ const Employee = require("../models/Employee");
 const VoteInvite = require("../models/VoteInvite");
 const { sendEmail } = require("../utils/emailService");
 
-const CLIENT_BASE_URL =
-  process.env.CLIENT_BASE_URL || "http://localhost:3000";
+const CLIENT_BASE_URL = process.env.CLIENT_BASE_URL || "http://localhost:3000";
 
 // Normalize array of IDs (strings) and remove duplicates
 const normalizeIdArray = (value) => {
   if (!Array.isArray(value)) return [];
-  const cleaned = value
-    .map((id) => String(id).trim())
-    .filter((id) => !!id);
+  const cleaned = value.map((id) => String(id).trim()).filter((id) => !!id);
   return [...new Set(cleaned)];
 };
 
 // Helper: compute stats for a vote and its casts
 const computeVoteStats = (vote, voteCasts) => {
-  const totalVoters = Array.isArray(vote.voters)
-    ? vote.voters.length
-    : 0;
+  const totalVoters = Array.isArray(vote.voters) ? vote.voters.length : 0;
   const totalBallots = voteCasts.length;
   let totalSelections = 0;
 
@@ -36,9 +32,7 @@ const computeVoteStats = (vote, voteCasts) => {
   const nomineeStatsMap = new Map();
   vote.nominees.forEach((nominee) => {
     const nomineeLocations =
-      (nominee.locations || []).filter((loc) =>
-        locationMap.has(String(loc._id))
-      ) || [];
+      (nominee.locations || []).filter((loc) => locationMap.has(String(loc._id))) || [];
 
     nomineeStatsMap.set(String(nominee._id), {
       _id: nominee._id,
@@ -67,9 +61,7 @@ const computeVoteStats = (vote, voteCasts) => {
       stat.totalVotes += 1;
 
       const nomineeLocations =
-        (nominee.locations || []).filter((loc) =>
-          locationMap.has(String(loc._id))
-        ) || [];
+        (nominee.locations || []).filter((loc) => locationMap.has(String(loc._id))) || [];
 
       nomineeLocations.forEach((loc) => {
         const locIdStr = String(loc._id);
@@ -93,53 +85,44 @@ const computeVoteStats = (vote, voteCasts) => {
   });
 
   nomineeStatsMap.forEach((stat) => {
-    Object.entries(stat._votesByLocationMap).forEach(
-      ([locId, count]) => {
-        const locSummary = locationSummaryMap.get(locId);
-        if (locSummary) {
-          locSummary.totalNomineeVotes += count;
-        }
+    Object.entries(stat._votesByLocationMap).forEach(([locId, count]) => {
+      const locSummary = locationSummaryMap.get(locId);
+      if (locSummary) {
+        locSummary.totalNomineeVotes += count;
       }
-    );
+    });
   });
 
   const votePoints = vote.votePoints || 1;
 
-  const nominees = Array.from(nomineeStatsMap.values()).map(
-    (stat) => {
-      const votesByLocation = Object.entries(
-        stat._votesByLocationMap
-      )
-        .map(([locId, count]) => {
-          const loc = locationMap.get(locId);
-          if (!loc) return null;
-          return {
-            locationId: String(loc._id),
-            name: loc.name,
-            code: loc.code,
-            votes: count,
-          };
-        })
-        .filter(Boolean);
+  const nominees = Array.from(nomineeStatsMap.values()).map((stat) => {
+    const votesByLocation = Object.entries(stat._votesByLocationMap)
+      .map(([locId, count]) => {
+        const loc = locationMap.get(locId);
+        if (!loc) return null;
+        return {
+          locationId: String(loc._id),
+          name: loc.name,
+          code: loc.code,
+          votes: count,
+        };
+      })
+      .filter(Boolean);
 
-      const percentage =
-        totalSelections > 0
-          ? (stat.totalVotes / totalSelections) * 100
-          : 0;
+    const percentage = totalSelections > 0 ? (stat.totalVotes / totalSelections) * 100 : 0;
 
-      return {
-        _id: stat._id,
-        firstName: stat.firstName,
-        lastName: stat.lastName,
-        employeeId: stat.employeeId,
-        locations: stat.locations,
-        totalVotes: stat.totalVotes,
-        totalPoints: stat.totalVotes * votePoints,
-        percentage,
-        votesByLocation,
-      };
-    }
-  );
+    return {
+      _id: stat._id,
+      firstName: stat.firstName,
+      lastName: stat.lastName,
+      employeeId: stat.employeeId,
+      locations: stat.locations,
+      totalVotes: stat.totalVotes,
+      totalPoints: stat.totalVotes * votePoints,
+      percentage,
+      votesByLocation,
+    };
+  });
 
   const locationSummary = Array.from(locationSummaryMap.values());
 
@@ -168,7 +151,10 @@ const computeVoteStats = (vote, voteCasts) => {
   };
 };
 
-// POST /api/votes
+/* -----------------------------
+   POST /api/votes
+   Create a vote
+   ----------------------------- */
 const createVote = async (req, res) => {
   try {
     let {
@@ -213,14 +199,9 @@ const createVote = async (req, res) => {
       });
     }
 
-    if (
-      locationIdList.length === 0 ||
-      voterIdList.length === 0 ||
-      nomineeIdList.length === 0
-    ) {
+    if (locationIdList.length === 0 || voterIdList.length === 0 || nomineeIdList.length === 0) {
       return res.status(400).json({
-        message:
-          "At least one location, one voter and one nominee must be selected",
+        message: "At least one location, one voter and one nominee must be selected",
       });
     }
 
@@ -287,33 +268,25 @@ const createVote = async (req, res) => {
 
     // Voters must belong to selected locations
     const invalidVoter = voters.find((voter) => {
-      if (!voter.locations || voter.locations.length === 0)
-        return true;
-      return !voter.locations.some((loc) =>
-        locationSet.has(String(loc._id))
-      );
+      if (!voter.locations || voter.locations.length === 0) return true;
+      return !voter.locations.some((loc) => locationSet.has(String(loc._id)));
     });
 
     if (invalidVoter) {
       return res.status(400).json({
-        message:
-          "One or more voters are not assigned to the selected locations",
+        message: "One or more voters are not assigned to the selected locations",
       });
     }
 
     // Nominees must belong to selected locations
     const invalidNominee = nominees.find((nominee) => {
-      if (!nominee.locations || nominee.locations.length === 0)
-        return true;
-      return !nominee.locations.some((loc) =>
-        locationSet.has(String(loc._id))
-      );
+      if (!nominee.locations || nominee.locations.length === 0) return true;
+      return !nominee.locations.some((loc) => locationSet.has(String(loc._id)));
     });
 
     if (invalidNominee) {
       return res.status(400).json({
-        message:
-          "One or more nominees are not assigned to the selected locations",
+        message: "One or more nominees are not assigned to the selected locations",
       });
     }
 
@@ -328,10 +301,7 @@ const createVote = async (req, res) => {
       maxVotesPerVoter: maxVotes,
     });
 
-    const saved = await Vote.findById(vote._id).populate(
-      "locations",
-      "name code"
-    );
+    const saved = await Vote.findById(vote._id).populate("locations", "name code");
 
     return res.status(201).json({
       message: "Vote created successfully",
@@ -401,14 +371,9 @@ const updateVote = async (req, res) => {
       });
     }
 
-    if (
-      locationIdList.length === 0 ||
-      voterIdList.length === 0 ||
-      nomineeIdList.length === 0
-    ) {
+    if (locationIdList.length === 0 || voterIdList.length === 0 || nomineeIdList.length === 0) {
       return res.status(400).json({
-        message:
-          "At least one location, one voter and one nominee must be selected",
+        message: "At least one location, one voter and one nominee must be selected",
       });
     }
 
@@ -474,32 +439,24 @@ const updateVote = async (req, res) => {
     const locationSet = new Set(locationIdList);
 
     const invalidVoter = voters.find((voter) => {
-      if (!voter.locations || voter.locations.length === 0)
-        return true;
-      return !voter.locations.some((loc) =>
-        locationSet.has(String(loc._id))
-      );
+      if (!voter.locations || voter.locations.length === 0) return true;
+      return !voter.locations.some((loc) => locationSet.has(String(loc._id)));
     });
 
     if (invalidVoter) {
       return res.status(400).json({
-        message:
-          "One or more voters are not assigned to the selected locations",
+        message: "One or more voters are not assigned to the selected locations",
       });
     }
 
     const invalidNominee = nominees.find((nominee) => {
-      if (!nominee.locations || nominee.locations.length === 0)
-        return true;
-      return !nominee.locations.some((loc) =>
-        locationSet.has(String(loc._id))
-      );
+      if (!nominee.locations || nominee.locations.length === 0) return true;
+      return !nominee.locations.some((loc) => locationSet.has(String(loc._id)));
     });
 
     if (invalidNominee) {
       return res.status(400).json({
-        message:
-          "One or more nominees are not assigned to the selected locations",
+        message: "One or more nominees are not assigned to the selected locations",
       });
     }
 
@@ -515,10 +472,7 @@ const updateVote = async (req, res) => {
 
     await vote.save();
 
-    const saved = await Vote.findById(vote._id).populate(
-      "locations",
-      "name code"
-    );
+    const saved = await Vote.findById(vote._id).populate("locations", "name code");
 
     return res.json({
       message: "Vote updated successfully",
@@ -584,18 +538,13 @@ const getVotes = async (req, res) => {
     const votesWithStats = await Promise.all(
       votes.map(async (voteDoc) => {
         const vote = voteDoc.toObject();
-        const totalVoters = Array.isArray(vote.voters)
-          ? vote.voters.length
-          : 0;
+        const totalVoters = Array.isArray(vote.voters) ? vote.voters.length : 0;
 
         const totalVotesCast = await VoteCast.countDocuments({
           vote: vote._id,
         });
 
-        const remainingVoters = Math.max(
-          totalVoters - totalVotesCast,
-          0
-        );
+        const remainingVoters = Math.max(totalVoters - totalVotesCast, 0);
 
         const hasStarted = now >= vote.startAt;
         const hasEnded = now > vote.endAt;
@@ -635,46 +584,33 @@ const getVotes = async (req, res) => {
                 },
               });
 
-              const stats = computeVoteStats(
-                fullVote,
-                voteCasts
-              );
+              const stats = computeVoteStats(fullVote, voteCasts);
               const { nominees, raw, voteMeta } = stats;
               const { locationSummaryMap } = raw;
 
               const winnerMap = new Map();
               (fullVote.winners || []).forEach((w) => {
                 if (!w.location) return;
-                const locIdStr = String(
-                  w.location._id || w.location
-                );
+                const locIdStr = String(w.location._id || w.location);
                 winnerMap.set(locIdStr, w);
               });
 
               for (const loc of voteMeta.locations) {
                 const locIdStr = String(loc._id);
-                const locSummary =
-                  locationSummaryMap.get(locIdStr);
-                const locationTotal = locSummary
-                  ? locSummary.totalNomineeVotes
-                  : 0;
+                const locSummary = locationSummaryMap.get(locIdStr);
+                const locationTotal = locSummary ? locSummary.totalNomineeVotes : 0;
                 if (locationTotal <= 0) continue;
 
-                const locationNominees =
-                  nominees.map((n) => {
-                    const locData =
-                      (n.votesByLocation || []).find(
-                        (v) =>
-                          v.locationId === locIdStr
-                      );
-                    const locVotes = locData
-                      ? locData.votes
-                      : 0;
-                    return {
-                      _id: n._id,
-                      locationVotes: locVotes,
-                    };
-                  });
+                const locationNominees = nominees.map((n) => {
+                  const locData = (n.votesByLocation || []).find(
+                    (v) => v.locationId === locIdStr
+                  );
+                  const locVotes = locData ? locData.votes : 0;
+                  return {
+                    _id: n._id,
+                    locationVotes: locVotes,
+                  };
+                });
 
                 let maxVotes = 0;
                 locationNominees.forEach((n) => {
@@ -685,14 +621,10 @@ const getVotes = async (req, res) => {
 
                 if (maxVotes <= 0) continue;
 
-                const top =
-                  locationNominees.filter(
-                    (n) => n.locationVotes === maxVotes
-                  );
+                const top = locationNominees.filter((n) => n.locationVotes === maxVotes);
 
                 if (top.length > 1) {
-                  const winnerDoc =
-                    winnerMap.get(locIdStr);
+                  const winnerDoc = winnerMap.get(locIdStr);
                   if (!winnerDoc) {
                     hasUnresolvedTie = true;
                     break;
@@ -701,11 +633,7 @@ const getVotes = async (req, res) => {
               }
             }
           } catch (err) {
-            console.error(
-              "Error computing tie info for vote:",
-              vote._id,
-              err
-            );
+            console.error("Error computing tie info for vote:", vote._id, err);
           }
         }
 
@@ -738,10 +666,7 @@ const getVoteVoters = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const vote = await Vote.findById(id).populate(
-      "locations",
-      "name code"
-    );
+    const vote = await Vote.findById(id).populate("locations", "name code");
 
     if (!vote) {
       return res.status(404).json({
@@ -892,9 +817,7 @@ const getVoteWinners = async (req, res) => {
     const winnerMap = new Map();
     (vote.winners || []).forEach((w) => {
       if (!w.location || !w.employee) return;
-      const locIdStr = String(
-        w.location._id || w.location
-      );
+      const locIdStr = String(w.location._id || w.location);
       winnerMap.set(locIdStr, w);
     });
 
@@ -902,39 +825,29 @@ const getVoteWinners = async (req, res) => {
 
     voteMeta.locations.forEach((loc) => {
       const locIdStr = String(loc._id);
-      const locSummary =
-        locationSummaryMap.get(locIdStr);
-      const locationTotal = locSummary
-        ? locSummary.totalNomineeVotes
-        : 0;
+      const locSummary = locationSummaryMap.get(locIdStr);
+      const locationTotal = locSummary ? locSummary.totalNomineeVotes : 0;
 
       // nominees for this location
-      const locationNomineesRaw = nominees.map(
-        (n) => {
-          const locData = (
-            n.votesByLocation || []
-          ).find((v) => v.locationId === locIdStr);
-          const locVotes = locData ? locData.votes : 0;
-          const locPoints = locVotes * votePoints;
-          const locPct =
-            locationTotal > 0
-              ? (locVotes / locationTotal) * 100
-              : 0;
+      const locationNomineesRaw = nominees.map((n) => {
+        const locData = (n.votesByLocation || []).find((v) => v.locationId === locIdStr);
+        const locVotes = locData ? locData.votes : 0;
+        const locPoints = locVotes * votePoints;
+        const locPct = locationTotal > 0 ? (locVotes / locationTotal) * 100 : 0;
 
-          return {
-            _id: n._id,
-            firstName: n.firstName,
-            lastName: n.lastName,
-            employeeId: n.employeeId,
-            totalVotes: n.totalVotes,
-            totalPoints: n.totalPoints,
-            overallPercentage: n.percentage,
-            locationVotes: locVotes,
-            locationPoints: locPoints,
-            locationPercentage: locPct,
-          };
-        }
-      );
+        return {
+          _id: n._id,
+          firstName: n.firstName,
+          lastName: n.lastName,
+          employeeId: n.employeeId,
+          totalVotes: n.totalVotes,
+          totalPoints: n.totalPoints,
+          overallPercentage: n.percentage,
+          locationVotes: locVotes,
+          locationPoints: locPoints,
+          locationPercentage: locPct,
+        };
+      });
 
       let maxVotes = 0;
       locationNomineesRaw.forEach((n) => {
@@ -943,21 +856,14 @@ const getVoteWinners = async (req, res) => {
         }
       });
 
-      const nomineesWithTop =
-        locationNomineesRaw.map((n) => ({
-          ...n,
-          isTop:
-            maxVotes > 0 &&
-            n.locationVotes === maxVotes,
-        }));
+      const nomineesWithTop = locationNomineesRaw.map((n) => ({
+        ...n,
+        isTop: maxVotes > 0 && n.locationVotes === maxVotes,
+      }));
 
-      const topNominees =
-        maxVotes > 0
-          ? nomineesWithTop.filter((n) => n.isTop)
-          : [];
+      const topNominees = maxVotes > 0 ? nomineesWithTop.filter((n) => n.isTop) : [];
 
-      const isTie =
-        maxVotes > 0 && topNominees.length > 1;
+      const isTie = maxVotes > 0 && topNominees.length > 1;
 
       // Determine official winner:
       // 1) use manual winner from DB if exists
@@ -967,12 +873,7 @@ const getVoteWinners = async (req, res) => {
 
       if (winnerDoc) {
         const found = nomineesWithTop.find(
-          (n) =>
-            String(n._id) ===
-            String(
-              winnerDoc.employee._id ||
-                winnerDoc.employee
-            )
+          (n) => String(n._id) === String(winnerDoc.employee._id || winnerDoc.employee)
         );
         if (found) {
           officialWinner = {
@@ -981,11 +882,7 @@ const getVoteWinners = async (req, res) => {
             isAuto: false,
           };
         }
-      } else if (
-        hasEnded &&
-        maxVotes > 0 &&
-        topNominees.length === 1
-      ) {
+      } else if (hasEnded && maxVotes > 0 && topNominees.length === 1) {
         const auto = topNominees[0];
         officialWinner = {
           ...auto,
@@ -995,9 +892,7 @@ const getVoteWinners = async (req, res) => {
       }
 
       // sort nominees by store votes
-      nomineesWithTop.sort(
-        (a, b) => b.locationVotes - a.locationVotes
-      );
+      nomineesWithTop.sort((a, b) => b.locationVotes - a.locationVotes);
 
       locationsResults.push({
         locationId: locIdStr,
@@ -1060,26 +955,21 @@ const announceWinner = async (req, res) => {
     const now = new Date();
     if (now <= vote.endAt) {
       return res.status(400).json({
-        message:
-          "Winner can only be announced after the voting cycle has ended",
+        message: "Winner can only be announced after the voting cycle has ended",
       });
     }
 
     const locIdStr = String(locationId);
     const nomineeIdStr = String(nomineeId);
 
-    const locExists = vote.locations.some(
-      (loc) => String(loc._id) === locIdStr
-    );
+    const locExists = vote.locations.some((loc) => String(loc._id) === locIdStr);
     if (!locExists) {
       return res.status(400).json({
         message: "Location is not part of this vote",
       });
     }
 
-    const nomineeExists = vote.nominees.some(
-      (n) => String(n._id) === nomineeIdStr
-    );
+    const nomineeExists = vote.nominees.some((n) => String(n._id) === nomineeIdStr);
     if (!nomineeExists) {
       return res.status(400).json({
         message: "Nominee is not part of this vote",
@@ -1101,24 +991,17 @@ const announceWinner = async (req, res) => {
     const { nominees, raw } = stats;
     const { locationSummaryMap } = raw;
 
-    const locSummary = locationSummaryMap.get(
-      locIdStr
-    );
-    const locationTotal = locSummary
-      ? locSummary.totalNomineeVotes
-      : 0;
+    const locSummary = locationSummaryMap.get(locIdStr);
+    const locationTotal = locSummary ? locSummary.totalNomineeVotes : 0;
 
     if (locationTotal <= 0) {
       return res.status(400).json({
-        message:
-          "No votes have been cast in this store",
+        message: "No votes have been cast in this store",
       });
     }
 
     const locationNominees = nominees.map((n) => {
-      const locData = (n.votesByLocation || []).find(
-        (v) => v.locationId === locIdStr
-      );
+      const locData = (n.votesByLocation || []).find((v) => v.locationId === locIdStr);
       const locVotes = locData ? locData.votes : 0;
       return {
         _id: n._id,
@@ -1135,31 +1018,24 @@ const announceWinner = async (req, res) => {
 
     if (maxVotes <= 0) {
       return res.status(400).json({
-        message:
-          "No votes have been cast in this store",
+        message: "No votes have been cast in this store",
       });
     }
 
-    const topNominees = locationNominees.filter(
-      (n) => n.locationVotes === maxVotes
-    );
+    const topNominees = locationNominees.filter((n) => n.locationVotes === maxVotes);
 
     // Manual selection only allowed when there is a tie
     if (topNominees.length < 2) {
       return res.status(400).json({
-        message:
-          "Manual winner selection is only allowed when there is a tie in this store",
+        message: "Manual winner selection is only allowed when there is a tie in this store",
       });
     }
 
-    const nomineeStat = locationNominees.find(
-      (n) => String(n._id) === nomineeIdStr
-    );
+    const nomineeStat = locationNominees.find((n) => String(n._id) === nomineeIdStr);
 
     if (!nomineeStat) {
       return res.status(400).json({
-        message:
-          "Nominee has no stats for this location",
+        message: "Nominee has no stats for this location",
       });
     }
 
@@ -1171,9 +1047,7 @@ const announceWinner = async (req, res) => {
     }
 
     // Upsert winner for this location
-    const existing = vote.winners.find(
-      (w) => String(w.location) === locIdStr
-    );
+    const existing = vote.winners.find((w) => String(w.location) === locIdStr);
     if (existing) {
       existing.employee = nomineeIdStr;
       existing.announcedAt = new Date();
@@ -1193,8 +1067,7 @@ const announceWinner = async (req, res) => {
   } catch (error) {
     console.error("Announce winner error:", error);
     return res.status(500).json({
-      message:
-        "Server error while announcing winner",
+      message: "Server error while announcing winner",
     });
   }
 };
@@ -1249,9 +1122,7 @@ const getOfficialWinners = async (req, res) => {
     const winnerMap = new Map();
     (vote.winners || []).forEach((w) => {
       if (!w.location || !w.employee) return;
-      const locIdStr = String(
-        w.location._id || w.location
-      );
+      const locIdStr = String(w.location._id || w.location);
       winnerMap.set(locIdStr, w);
     });
 
@@ -1259,38 +1130,28 @@ const getOfficialWinners = async (req, res) => {
 
     voteMeta.locations.forEach((loc) => {
       const locIdStr = String(loc._id);
-      const locSummary =
-        locationSummaryMap.get(locIdStr);
-      const locationTotal = locSummary
-        ? locSummary.totalNomineeVotes
-        : 0;
+      const locSummary = locationSummaryMap.get(locIdStr);
+      const locationTotal = locSummary ? locSummary.totalNomineeVotes : 0;
 
-      const locationNomineesRaw = nominees.map(
-        (n) => {
-          const locData = (
-            n.votesByLocation || []
-          ).find((v) => v.locationId === locIdStr);
-          const locVotes = locData ? locData.votes : 0;
-          const locPoints = locVotes * votePoints;
-          const locPct =
-            locationTotal > 0
-              ? (locVotes / locationTotal) * 100
-              : 0;
+      const locationNomineesRaw = nominees.map((n) => {
+        const locData = (n.votesByLocation || []).find((v) => v.locationId === locIdStr);
+        const locVotes = locData ? locData.votes : 0;
+        const locPoints = locVotes * votePoints;
+        const locPct = locationTotal > 0 ? (locVotes / locationTotal) * 100 : 0;
 
-          return {
-            _id: n._id,
-            firstName: n.firstName,
-            lastName: n.lastName,
-            employeeId: n.employeeId,
-            totalVotes: n.totalVotes,
-            totalPoints: n.totalPoints,
-            overallPercentage: n.percentage,
-            locationVotes: locVotes,
-            locationPoints: locPoints,
-            locationPercentage: locPct,
-          };
-        }
-      );
+        return {
+          _id: n._id,
+          firstName: n.firstName,
+          lastName: n.lastName,
+          employeeId: n.employeeId,
+          totalVotes: n.totalVotes,
+          totalPoints: n.totalPoints,
+          overallPercentage: n.percentage,
+          locationVotes: locVotes,
+          locationPoints: locPoints,
+          locationPercentage: locPct,
+        };
+      });
 
       let maxVotes = 0;
       locationNomineesRaw.forEach((n) => {
@@ -1301,9 +1162,7 @@ const getOfficialWinners = async (req, res) => {
 
       const topNominees =
         maxVotes > 0
-          ? locationNomineesRaw.filter(
-              (n) => n.locationVotes === maxVotes
-            )
+          ? locationNomineesRaw.filter((n) => n.locationVotes === maxVotes)
           : [];
 
       let winner = null;
@@ -1311,12 +1170,7 @@ const getOfficialWinners = async (req, res) => {
 
       if (winnerDoc) {
         const found = locationNomineesRaw.find(
-          (n) =>
-            String(n._id) ===
-            String(
-              winnerDoc.employee._id ||
-                winnerDoc.employee
-            )
+          (n) => String(n._id) === String(winnerDoc.employee._id || winnerDoc.employee)
         );
         if (found) {
           winner = {
@@ -1325,11 +1179,7 @@ const getOfficialWinners = async (req, res) => {
             isAuto: false,
           };
         }
-      } else if (
-        hasEnded &&
-        maxVotes > 0 &&
-        topNominees.length === 1
-      ) {
+      } else if (hasEnded && maxVotes > 0 && topNominees.length === 1) {
         const auto = topNominees[0];
         winner = {
           ...auto,
@@ -1352,13 +1202,9 @@ const getOfficialWinners = async (req, res) => {
       locations: locationsResults,
     });
   } catch (error) {
-    console.error(
-      "Get official winners error:",
-      error
-    );
+    console.error("Get official winners error:", error);
     return res.status(500).json({
-      message:
-        "Server error while fetching official winners",
+      message: "Server error while fetching official winners",
     });
   }
 };
@@ -1403,19 +1249,14 @@ const getWinnersHistory = async (req, res) => {
         },
       });
 
-      const stats = computeVoteStats(
-        vote,
-        voteCasts
-      );
+      const stats = computeVoteStats(vote, voteCasts);
       const { nominees, raw, voteMeta } = stats;
       const { locationSummaryMap, votePoints } = raw;
 
       const winnerMap = new Map();
       (vote.winners || []).forEach((w) => {
         if (!w.location || !w.employee) return;
-        const locIdStr = String(
-          w.location._id || w.location
-        );
+        const locIdStr = String(w.location._id || w.location);
         winnerMap.set(locIdStr, w);
       });
 
@@ -1423,50 +1264,31 @@ const getWinnersHistory = async (req, res) => {
 
       voteMeta.locations.forEach((loc) => {
         const locIdStr = String(loc._id);
-        const locSummary =
-          locationSummaryMap.get(locIdStr);
-        const locationTotal = locSummary
-          ? locSummary.totalNomineeVotes
-          : 0;
+        const locSummary = locationSummaryMap.get(locIdStr);
+        const locationTotal = locSummary ? locSummary.totalNomineeVotes : 0;
 
-        const locationNomineesRaw = nominees.map(
-          (n) => {
-            const locData = (
-              n.votesByLocation || []
-            ).find(
-              (v) => v.locationId === locIdStr
-            );
-            const locVotes = locData
-              ? locData.votes
-              : 0;
-            const locPoints =
-              locVotes * votePoints;
-            const locPct =
-              locationTotal > 0
-                ? (locVotes / locationTotal) *
-                  100
-                : 0;
+        const locationNomineesRaw = nominees.map((n) => {
+          const locData = (n.votesByLocation || []).find((v) => v.locationId === locIdStr);
+          const locVotes = locData ? locData.votes : 0;
+          const locPoints = locVotes * votePoints;
+          const locPct = locationTotal > 0 ? (locVotes / locationTotal) * 100 : 0;
 
-            return {
-              _id: n._id,
-              firstName: n.firstName,
-              lastName: n.lastName,
-              employeeId: n.employeeId,
-              totalVotes: n.totalVotes,
-              totalPoints: n.totalPoints,
-              overallPercentage: n.percentage,
-              locationVotes: locVotes,
-              locationPoints: locPoints,
-              locationPercentage: locPct,
-            };
-          }
-        );
+          return {
+            _id: n._id,
+            firstName: n.firstName,
+            lastName: n.lastName,
+            employeeId: n.employeeId,
+            totalVotes: n.totalVotes,
+            totalPoints: n.totalPoints,
+            overallPercentage: n.percentage,
+            locationVotes: locVotes,
+            locationPoints: locPoints,
+            locationPercentage: locPct,
+          };
+        });
 
         // sort nominees by store votes
-        locationNomineesRaw.sort(
-          (a, b) =>
-            b.locationVotes - a.locationVotes
-        );
+        locationNomineesRaw.sort((a, b) => b.locationVotes - a.locationVotes);
 
         let maxVotes = 0;
         locationNomineesRaw.forEach((n) => {
@@ -1477,39 +1299,24 @@ const getWinnersHistory = async (req, res) => {
 
         const topNominees =
           maxVotes > 0
-            ? locationNomineesRaw.filter(
-                (n) =>
-                  n.locationVotes === maxVotes
-              )
+            ? locationNomineesRaw.filter((n) => n.locationVotes === maxVotes)
             : [];
 
         let winner = null;
-        const winnerDoc = winnerMap.get(
-          locIdStr
-        );
+        const winnerDoc = winnerMap.get(locIdStr);
 
         if (winnerDoc) {
-          const found =
-            locationNomineesRaw.find(
-              (n) =>
-                String(n._id) ===
-                String(
-                  winnerDoc.employee._id ||
-                    winnerDoc.employee
-                )
-            );
+          const found = locationNomineesRaw.find(
+            (n) => String(n._id) === String(winnerDoc.employee._id || winnerDoc.employee)
+          );
           if (found) {
             winner = {
               ...found,
-              announcedAt:
-                winnerDoc.announcedAt,
+              announcedAt: winnerDoc.announcedAt,
               isAuto: false,
             };
           }
-        } else if (
-          maxVotes > 0 &&
-          topNominees.length === 1
-        ) {
+        } else if (maxVotes > 0 && topNominees.length === 1) {
           const auto = topNominees[0];
           winner = {
             ...auto,
@@ -1538,22 +1345,15 @@ const getWinnersHistory = async (req, res) => {
       history,
     });
   } catch (error) {
-    console.error(
-      "Get winners history error:",
-      error
-    );
+    console.error("Get winners history error:", error);
     return res.status(500).json({
-      message:
-        "Server error while fetching winners history",
+      message: "Server error while fetching winners history",
     });
   }
 };
 
 // POST /api/votes/:id/check-employee
-const checkEmployeeEligibility = async (
-  req,
-  res
-) => {
+const checkEmployeeEligibility = async (req, res) => {
   try {
     const { id } = req.params;
     const { employeeId } = req.body;
@@ -1565,10 +1365,7 @@ const checkEmployeeEligibility = async (
     }
 
     const vote = await Vote.findById(id)
-      .populate(
-        "nominees",
-        "firstName lastName employeeId"
-      )
+      .populate("nominees", "firstName lastName employeeId")
       .populate("locations", "name code");
 
     if (!vote) {
@@ -1600,15 +1397,11 @@ const checkEmployeeEligibility = async (
       });
     }
 
-    const isVoter = vote.voters.some(
-      (voterId) =>
-        String(voterId) === String(employee._id)
-    );
+    const isVoter = vote.voters.some((voterId) => String(voterId) === String(employee._id));
 
     if (!isVoter) {
       return res.status(403).json({
-        message:
-          "You are not allowed to vote in this poll",
+        message: "You are not allowed to vote in this poll",
       });
     }
 
@@ -1619,8 +1412,7 @@ const checkEmployeeEligibility = async (
 
     if (existing) {
       return res.status(400).json({
-        message:
-          "You have already voted in this poll",
+        message: "You have already voted in this poll",
       });
     }
 
@@ -1635,8 +1427,7 @@ const checkEmployeeEligibility = async (
       vote: {
         _id: vote._id,
         name: vote.name,
-        maxVotesPerVoter:
-          vote.maxVotesPerVoter,
+        maxVotesPerVoter: vote.maxVotesPerVoter,
         votePoints: vote.votePoints,
         nominees: vote.nominees.map((n) => ({
           _id: n._id,
@@ -1647,13 +1438,9 @@ const checkEmployeeEligibility = async (
       },
     });
   } catch (error) {
-    console.error(
-      "Check employee eligibility error:",
-      error
-    );
+    console.error("Check employee eligibility error:", error);
     return res.status(500).json({
-      message:
-        "Server error while checking eligibility",
+      message: "Server error while checking eligibility",
     });
   }
 };
@@ -1666,8 +1453,7 @@ const castVote = async (req, res) => {
 
     if (!employeeId || !nomineeIds) {
       return res.status(400).json({
-        message:
-          "Employee ID and nominees are required",
+        message: "Employee ID and nominees are required",
       });
     }
 
@@ -1675,14 +1461,11 @@ const castVote = async (req, res) => {
       nomineeIds = [nomineeIds];
     }
 
-    const nomineeIdList = normalizeIdArray(
-      nomineeIds
-    );
+    const nomineeIdList = normalizeIdArray(nomineeIds);
 
     if (nomineeIdList.length === 0) {
       return res.status(400).json({
-        message:
-          "Please select at least one nominee",
+        message: "Please select at least one nominee",
       });
     }
 
@@ -1717,15 +1500,11 @@ const castVote = async (req, res) => {
       });
     }
 
-    const isVoter = vote.voters.some(
-      (voterId) =>
-        String(voterId) === String(employee._id)
-    );
+    const isVoter = vote.voters.some((voterId) => String(voterId) === String(employee._id));
 
     if (!isVoter) {
       return res.status(403).json({
-        message:
-          "You are not allowed to vote in this poll",
+        message: "You are not allowed to vote in this poll",
       });
     }
 
@@ -1736,27 +1515,18 @@ const castVote = async (req, res) => {
 
     if (existing) {
       return res.status(400).json({
-        message:
-          "You have already voted in this poll",
+        message: "You have already voted in this poll",
       });
     }
 
-    if (
-      nomineeIdList.length >
-      vote.maxVotesPerVoter
-    ) {
+    if (nomineeIdList.length > vote.maxVotesPerVoter) {
       return res.status(400).json({
         message: `You can select up to ${vote.maxVotesPerVoter} nominees`,
       });
     }
 
-    const allowedNomineeSet = new Set(
-      vote.nominees.map((nid) => String(nid))
-    );
-    const invalidNominee = nomineeIdList.find(
-      (nid) =>
-        !allowedNomineeSet.has(String(nid))
-    );
+    const allowedNomineeSet = new Set(vote.nominees.map((nid) => String(nid)));
+    const invalidNominee = nomineeIdList.find((nid) => !allowedNomineeSet.has(String(nid)));
 
     if (invalidNominee) {
       return res.status(400).json({
@@ -1778,14 +1548,12 @@ const castVote = async (req, res) => {
 
     if (error.code === 11000) {
       return res.status(400).json({
-        message:
-          "You have already voted in this poll",
+        message: "You have already voted in this poll",
       });
     }
 
     return res.status(500).json({
-      message:
-        "Server error while casting vote",
+      message: "Server error while casting vote",
     });
   }
 };
@@ -1795,6 +1563,7 @@ const castVote = async (req, res) => {
    ============================ */
 
 // POST /api/votes/:id/send-invites
+// Nominees receive link + nominee list; other voters get link only
 const sendVoteInvites = async (req, res) => {
   try {
     const { id } = req.params;
@@ -1802,10 +1571,8 @@ const sendVoteInvites = async (req, res) => {
 
     const vote = await Vote.findById(id)
       .populate("locations", "name code")
-      .populate(
-        "voters",
-        "firstName lastName email employeeId"
-      );
+      .populate("voters", "firstName lastName email employeeId")
+      .populate("nominees", "firstName lastName employeeId");
 
     if (!vote) {
       return res.status(404).json({
@@ -1815,57 +1582,59 @@ const sendVoteInvites = async (req, res) => {
 
     if (!vote.voters || vote.voters.length === 0) {
       return res.status(400).json({
-        message:
-          "No voters assigned to this vote",
+        message: "No voters assigned to this vote",
       });
     }
 
     const now = new Date();
     if (now > vote.endAt) {
       return res.status(400).json({
-        message:
-          "Cannot send invites because voting has already ended",
+        message: "Cannot send invites because voting has already ended",
       });
     }
 
     let targetVoters = vote.voters;
 
-    // New logic: sendMode = "selected" -> only selectedEmployeeIds
+    // sendMode = "selected" -> only selectedEmployeeIds
     if (sendMode === "selected") {
-      const selectedSet = new Set(
-        (selectedEmployeeIds || []).map((id) =>
-          String(id).trim()
-        )
-      );
+      const selectedSet = new Set((selectedEmployeeIds || []).map((id) => String(id).trim()));
 
       if (selectedSet.size === 0) {
         return res.status(400).json({
-          message:
-            "No employees selected for invite",
+          message: "No employees selected for invite",
         });
       }
 
-      targetVoters = vote.voters.filter((v) =>
-        selectedSet.has(String(v._id))
-      );
+      targetVoters = vote.voters.filter((v) => selectedSet.has(String(v._id)));
 
       if (targetVoters.length === 0) {
         return res.status(400).json({
-          message:
-            "Selected employees are not voters in this vote",
+          message: "Selected employees are not voters in this vote",
         });
       }
     }
+
+    // nominee detection
+    const nomineeIdSet = new Set((vote.nominees || []).map((n) => String(n._id || n)));
+
+    const nomineeListHtml =
+      vote.nominees && vote.nominees.length > 0
+        ? `<p style="margin:16px 0 8px;font-weight:600;font-size:14px;color:#111827;">
+             Nominee list for this cycle:
+           </p>
+           <ul style="padding-left:18px;margin:0 0 16px 0;font-size:13px;color:#374151;">
+             ${vote.nominees
+               .map((n) => `<li>${n.firstName} ${n.lastName} (${n.employeeId})</li>`)
+               .join("")}
+           </ul>`
+        : "";
 
     let successCount = 0;
     let failureCount = 0;
     const errors = [];
 
     for (const voter of targetVoters) {
-      if (
-        !voter.email ||
-        !String(voter.email).trim()
-      ) {
+      if (!voter.email || !String(voter.email).trim()) {
         failureCount++;
         errors.push({
           employeeId: voter.employeeId,
@@ -1874,40 +1643,103 @@ const sendVoteInvites = async (req, res) => {
         continue;
       }
 
-      const token = crypto
-        .randomBytes(24)
-        .toString("hex");
+      const token = crypto.randomBytes(24).toString("hex");
 
-      const invite =
-        await VoteInvite.findOneAndUpdate(
-          {
-            vote: vote._id,
-            employee: voter._id,
-          },
-          {
-            token,
-            used: false,
-            usedAt: null,
-          },
-          {
-            new: true,
-            upsert: true,
-            setDefaultsOnInsert: true,
-          }
-        );
+      const invite = await VoteInvite.findOneAndUpdate(
+        {
+          vote: vote._id,
+          employee: voter._id,
+        },
+        {
+          token,
+          used: false,
+          usedAt: null,
+        },
+        {
+          new: true,
+          upsert: true,
+          setDefaultsOnInsert: true,
+        }
+      );
 
       const link = `${CLIENT_BASE_URL}/vote/${vote._id}/invite/${invite.token}`;
 
       const subject = `Voting invite: ${vote.name}`;
-      const html = `<p>Hi ${
-        voter.firstName || ""
-      } ${voter.lastName || ""}</p>
-        <p>You have been invited to vote in <strong>${
-          vote.name
-        }</strong>.</p>
-        <p>Please click the link below to cast your vote. This link can be used <strong>only once</strong>:</p>
-        <p><a href="${link}">${link}</a></p>
-        <p>If you did not expect this email, you can ignore it.</p>`;
+      const isNominee = nomineeIdSet.has(String(voter._id));
+
+      // Base email content (everyone gets this)
+      let html = `
+        <div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background-color:#f3f4f6; padding:24px;">
+          <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 12px 30px rgba(15,23,42,0.18);">
+            <div style="background:linear-gradient(135deg,#6366f1,#a855f7);padding:20px 24px;color:#ffffff;">
+              <h1 style="margin:0;font-size:20px;font-weight:700;">Munchies Voting</h1>
+              <p style="margin:4px 0 0;font-size:13px;opacity:0.9;">
+                Employee of the Cycle – secure voting link
+              </p>
+            </div>
+
+            <div style="padding:24px 24px 8px;">
+              <p style="margin:0 0 12px;font-size:14px;color:#111827;">
+                Hi <strong>${voter.firstName || ""} ${voter.lastName || ""}</strong>,
+              </p>
+              <p style="margin:0 0 12px;font-size:14px;color:#374151;">
+                You have been invited to vote in
+                <strong>${vote.name}</strong>.
+              </p>
+              <p style="margin:0 0 12px;font-size:13px;color:#4b5563;">
+                Please use the button below to cast your vote. This link can be used
+                <strong>only once</strong>, and it is unique to you.
+              </p>
+
+              <div style="text-align:center;margin:20px 0 16px;">
+                <a href="${link}"
+                  style="
+                    display:inline-block;
+                    padding:10px 20px;
+                    background:linear-gradient(135deg,#6366f1,#a855f7);
+                    color:#ffffff;
+                    text-decoration:none;
+                    border-radius:999px;
+                    font-size:14px;
+                    font-weight:600;
+                    box-shadow:0 8px 20px rgba(88,80,236,0.35);
+                  ">
+                  Open voting page
+                </a>
+              </div>
+
+              <p style="margin:0 0 16px;font-size:12px;color:#6b7280;word-break:break-all;">
+                Or copy and paste this link into your browser:<br/>
+                <span style="font-family:monospace;font-size:11px;color:#111827;">${link}</span>
+              </p>
+      `;
+
+      // Extra list ONLY for nominees
+      if (isNominee && nomineeListHtml) {
+        html += `
+              <div style="margin-top:8px;padding:12px 14px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe;">
+                <p style="margin:0 0 6px;font-size:13px;font-weight:600;color:#1d4ed8;">
+                  You are one of the nominees in this cycle.
+                </p>
+                ${nomineeListHtml}
+              </div>
+        `;
+      }
+
+      html += `
+              <p style="margin:16px 0 0;font-size:11px;color:#9ca3af;">
+                If you did not expect this email, you can safely ignore it.
+              </p>
+            </div>
+
+            <div style="border-top:1px solid #e5e7eb;padding:12px 18px;text-align:center;background:#f9fafb;">
+              <p style="margin:0;font-size:11px;color:#9ca3af;">
+                Munchies Voting System • Internal use only
+              </p>
+            </div>
+          </div>
+        </div>
+      `;
 
       try {
         await sendEmail({
@@ -1930,8 +1762,7 @@ const sendVoteInvites = async (req, res) => {
     }
 
     return res.json({
-      message:
-        "Invite emails processed for this vote",
+      message: "Invite emails processed for this vote",
       totalVoters: targetVoters.length,
       successCount,
       failureCount,
@@ -1940,15 +1771,14 @@ const sendVoteInvites = async (req, res) => {
   } catch (error) {
     console.error("Send vote invites error:", error);
     return res.status(500).json({
-      message:
-        "Server error while sending vote invites",
+      message: "Server error while sending vote invites",
     });
   }
 };
 
 // GET /api/votes/:id/invite/:token
-// Only validates the link and returns data.
-// DOES NOT mark invite.used anymore.
+// Validates the link and returns data.
+// DOES NOT mark invite.used here.
 const getInviteDetails = async (req, res) => {
   try {
     const { id, token } = req.params;
@@ -1956,10 +1786,7 @@ const getInviteDetails = async (req, res) => {
     const invite = await VoteInvite.findOne({
       vote: id,
       token,
-    }).populate(
-      "employee",
-      "firstName lastName employeeId email"
-    );
+    }).populate("employee", "firstName lastName employeeId email");
 
     if (!invite) {
       return res.status(404).json({
@@ -1968,10 +1795,7 @@ const getInviteDetails = async (req, res) => {
     }
 
     const vote = await Vote.findById(id)
-      .populate(
-        "nominees",
-        "firstName lastName employeeId"
-      )
+      .populate("nominees", "firstName lastName employeeId")
       .populate("locations", "name code");
 
     if (!vote) {
@@ -1995,15 +1819,12 @@ const getInviteDetails = async (req, res) => {
     }
 
     const isVoter = vote.voters.some(
-      (voterId) =>
-        String(voterId) ===
-        String(invite.employee._id)
+      (voterId) => String(voterId) === String(invite.employee._id)
     );
 
     if (!isVoter) {
       return res.status(403).json({
-        message:
-          "You are not allowed to vote in this poll",
+        message: "You are not allowed to vote in this poll",
       });
     }
 
@@ -2013,7 +1834,7 @@ const getInviteDetails = async (req, res) => {
     });
 
     if (existingCast) {
-      // if they already voted, we can safely mark the invite as used
+      // If already voted, mark invite as used (if not already)
       if (!invite.used) {
         invite.used = true;
         invite.usedAt = new Date();
@@ -2021,13 +1842,11 @@ const getInviteDetails = async (req, res) => {
       }
 
       return res.status(400).json({
-        message:
-          "You have already voted in this poll",
+        message: "You have already voted in this poll",
       });
     }
 
-    // Important: do NOT mark invite.used here.
-    // It will be marked only after successful vote.
+    // Do NOT mark invite.used here. Only after successful vote.
 
     return res.json({
       message: "You are eligible to vote",
@@ -2041,8 +1860,7 @@ const getInviteDetails = async (req, res) => {
       vote: {
         _id: vote._id,
         name: vote.name,
-        maxVotesPerVoter:
-          vote.maxVotesPerVoter,
+        maxVotesPerVoter: vote.maxVotesPerVoter,
         votePoints: vote.votePoints,
         locations: vote.locations,
         nominees: vote.nominees.map((n) => ({
@@ -2054,13 +1872,9 @@ const getInviteDetails = async (req, res) => {
       },
     });
   } catch (error) {
-    console.error(
-      "Get invite details error:",
-      error
-    );
+    console.error("Get invite details error:", error);
     return res.status(500).json({
-      message:
-        "Server error while processing invite link",
+      message: "Server error while processing invite link",
     });
   }
 };
@@ -2074,8 +1888,7 @@ const castVoteWithInvite = async (req, res) => {
 
     if (!nomineeIds) {
       return res.status(400).json({
-        message:
-          "Please select at least one nominee",
+        message: "Please select at least one nominee",
       });
     }
 
@@ -2083,14 +1896,11 @@ const castVoteWithInvite = async (req, res) => {
       nomineeIds = [nomineeIds];
     }
 
-    const nomineeIdList = normalizeIdArray(
-      nomineeIds
-    );
+    const nomineeIdList = normalizeIdArray(nomineeIds);
 
     if (nomineeIdList.length === 0) {
       return res.status(400).json({
-        message:
-          "Please select at least one nominee",
+        message: "Please select at least one nominee",
       });
     }
 
@@ -2128,15 +1938,11 @@ const castVoteWithInvite = async (req, res) => {
 
     const employee = invite.employee;
 
-    const isVoter = vote.voters.some(
-      (voterId) =>
-        String(voterId) === String(employee._id)
-    );
+    const isVoter = vote.voters.some((voterId) => String(voterId) === String(employee._id));
 
     if (!isVoter) {
       return res.status(403).json({
-        message:
-          "You are not allowed to vote in this poll",
+        message: "You are not allowed to vote in this poll",
       });
     }
 
@@ -2153,27 +1959,18 @@ const castVoteWithInvite = async (req, res) => {
       }
 
       return res.status(400).json({
-        message:
-          "You have already voted in this poll",
+        message: "You have already voted in this poll",
       });
     }
 
-    if (
-      nomineeIdList.length >
-      vote.maxVotesPerVoter
-    ) {
+    if (nomineeIdList.length > vote.maxVotesPerVoter) {
       return res.status(400).json({
         message: `You can select up to ${vote.maxVotesPerVoter} nominees`,
       });
     }
 
-    const allowedNomineeSet = new Set(
-      vote.nominees.map((nid) => String(nid))
-    );
-    const invalidNominee = nomineeIdList.find(
-      (nid) =>
-        !allowedNomineeSet.has(String(nid))
-    );
+    const allowedNomineeSet = new Set(vote.nominees.map((nid) => String(nid)));
+    const invalidNominee = nomineeIdList.find((nid) => !allowedNomineeSet.has(String(nid)));
 
     if (invalidNominee) {
       return res.status(400).json({
@@ -2196,21 +1993,344 @@ const castVoteWithInvite = async (req, res) => {
       message: "Your vote has been submitted",
     });
   } catch (error) {
-    console.error(
-      "Cast vote with invite error:",
-      error
-    );
+    console.error("Cast vote with invite error:", error);
 
     if (error.code === 11000) {
       return res.status(400).json({
-        message:
-          "You have already voted in this poll",
+        message: "You have already voted in this poll",
       });
     }
 
     return res.status(500).json({
-      message:
-        "Server error while casting vote",
+      message: "Server error while casting vote",
+    });
+  }
+};
+
+/* ============================
+   Notify ALL employees with winners
+   ============================ */
+
+// Professional HTML email template (inline CSS; email-safe)
+const buildWinnerSummaryEmailHtml = ({ voteName, recipientName, locationsResults, isWinnerSomewhere }) => {
+  const rowsHtml = locationsResults
+    .map((loc) => {
+      const storeLabel = `${loc.name} (${loc.code})`;
+
+      if (!loc.winner) {
+        const msg =
+          loc.totalVotes <= 0
+            ? "No votes were cast"
+            : "Winner not announced yet (tie / pending)";
+        return `
+          <tr>
+            <td style="padding:12px 14px;border-bottom:1px solid #eef2f7;color:#111827;font-size:13px;">
+              ${storeLabel}
+            </td>
+            <td style="padding:12px 14px;border-bottom:1px solid #eef2f7;color:#6b7280;font-size:13px;">
+              <em>${msg}</em>
+            </td>
+          </tr>
+        `;
+      }
+
+      const w = loc.winner;
+      return `
+        <tr>
+          <td style="padding:12px 14px;border-bottom:1px solid #eef2f7;color:#111827;font-size:13px;">
+            ${storeLabel}
+          </td>
+          <td style="padding:12px 14px;border-bottom:1px solid #eef2f7;color:#111827;font-size:13px;">
+            <strong>${w.firstName} ${w.lastName}</strong>
+            <span style="color:#6b7280;">(${w.employeeId})</span>
+          </td>
+        </tr>
+      `;
+    })
+    .join("");
+
+  const congratsBlock = isWinnerSomewhere
+    ? `
+      <div style="margin:16px 0 0;padding:14px 14px;border-radius:14px;background:#ecfdf5;border:1px solid #a7f3d0;">
+        <p style="margin:0;font-size:14px;color:#065f46;font-weight:700;">Congratulations! 🎉</p>
+        <p style="margin:6px 0 0;font-size:13px;color:#065f46;">
+          You are listed as a winner in this cycle for at least one store.
+        </p>
+      </div>
+    `
+    : "";
+
+  return `
+    <div style="margin:0;padding:0;background:#f3f4f6;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
+      <div style="padding:24px;">
+        <div style="max-width:620px;margin:0 auto;background:#ffffff;border-radius:18px;overflow:hidden;box-shadow:0 14px 34px rgba(15,23,42,0.18);">
+          
+          <div style="background:linear-gradient(135deg,#4f46e5,#9333ea);padding:22px 24px;color:#ffffff;">
+            <div style="font-size:12px;opacity:0.9;letter-spacing:0.4px;">Munchies Voting</div>
+            <div style="margin-top:6px;font-size:20px;font-weight:800;line-height:1.2;">Results Announced</div>
+            <div style="margin-top:6px;font-size:13px;opacity:0.92;">${voteName}</div>
+          </div>
+
+          <div style="padding:22px 24px 10px;">
+            <p style="margin:0 0 12px;font-size:14px;color:#111827;">
+              Hi <strong>${recipientName}</strong>,
+            </p>
+
+            <p style="margin:0 0 14px;font-size:13px;color:#374151;line-height:1.55;">
+              The voting cycle <strong>${voteName}</strong> has finished. Below is the winner summary for each store.
+            </p>
+
+            ${congratsBlock}
+
+            <div style="margin:16px 0 0;border:1px solid #e5e7eb;border-radius:14px;overflow:hidden;">
+              <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+                <thead>
+                  <tr style="background:#f9fafb;">
+                    <th align="left" style="padding:12px 14px;font-size:12px;color:#6b7280;text-transform:uppercase;letter-spacing:0.5px;border-bottom:1px solid #eef2f7;">
+                      Store
+                    </th>
+                    <th align="left" style="padding:12px 14px;font-size:12px;color:#6b7280;text-transform:uppercase;letter-spacing:0.5px;border-bottom:1px solid #eef2f7;">
+                      Winner
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${rowsHtml}
+                </tbody>
+              </table>
+            </div>
+
+            <p style="margin:16px 0 0;font-size:12px;color:#6b7280;line-height:1.55;">
+              Thank you for taking part and supporting your team. Keep up the great work!
+            </p>
+          </div>
+
+          <div style="border-top:1px solid #e5e7eb;padding:12px 18px;text-align:center;background:#f9fafb;">
+            <p style="margin:0;font-size:11px;color:#9ca3af;">
+              Munchies Voting System • Internal use only
+            </p>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  `;
+};
+
+// POST /api/votes/:id/notify-nominees-winners
+// UPDATED: Sends winner summary email to ALL employees in this vote cycle (voters + nominees), only after voting has ended.
+const sendWinnerSummaryToNominees = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const vote = await Vote.findById(id)
+      .populate("locations", "name code")
+      .populate({
+        path: "nominees",
+        populate: {
+          path: "locations",
+          select: "name code",
+        },
+      })
+      .populate({
+        path: "winners.employee",
+        select: "firstName lastName employeeId",
+      })
+      .populate({
+        path: "winners.location",
+        select: "name code",
+      });
+
+    if (!vote) {
+      return res.status(404).json({
+        message: "Vote not found",
+      });
+    }
+
+    const now = new Date();
+    if (now <= vote.endAt) {
+      return res.status(400).json({
+        message: "Winner summary can only be sent after the voting cycle has ended",
+      });
+    }
+
+    if (!vote.voters || vote.voters.length === 0) {
+      return res.status(400).json({
+        message: "No voters configured for this vote",
+      });
+    }
+
+    // Compute results (same logic as before)
+    const voteCasts = await VoteCast.find({
+      vote: id,
+    }).populate({
+      path: "nominees",
+      populate: {
+        path: "locations",
+        select: "name code",
+      },
+    });
+
+    const stats = computeVoteStats(vote, voteCasts);
+    const { nominees, raw, voteMeta } = stats;
+    const { locationSummaryMap, votePoints } = raw;
+
+    const winnerMap = new Map();
+    (vote.winners || []).forEach((w) => {
+      if (!w.location || !w.employee) return;
+      const locIdStr = String(w.location._id || w.location);
+      winnerMap.set(locIdStr, w);
+    });
+
+    const locationsResults = [];
+
+    voteMeta.locations.forEach((loc) => {
+      const locIdStr = String(loc._id);
+      const locSummary = locationSummaryMap.get(locIdStr);
+      const locationTotal = locSummary ? locSummary.totalNomineeVotes : 0;
+
+      const locationNomineesRaw = nominees.map((n) => {
+        const locData = (n.votesByLocation || []).find((v) => v.locationId === locIdStr);
+        const locVotes = locData ? locData.votes : 0;
+        const locPoints = locVotes * votePoints;
+        const locPct = locationTotal > 0 ? (locVotes / locationTotal) * 100 : 0;
+
+        return {
+          _id: n._id,
+          firstName: n.firstName,
+          lastName: n.lastName,
+          employeeId: n.employeeId,
+          totalVotes: n.totalVotes,
+          totalPoints: n.totalPoints,
+          overallPercentage: n.percentage,
+          locationVotes: locVotes,
+          locationPoints: locPoints,
+          locationPercentage: locPct,
+        };
+      });
+
+      let maxVotes = 0;
+      locationNomineesRaw.forEach((n) => {
+        if (n.locationVotes > maxVotes) {
+          maxVotes = n.locationVotes;
+        }
+      });
+
+      const topNominees =
+        maxVotes > 0
+          ? locationNomineesRaw.filter((n) => n.locationVotes === maxVotes)
+          : [];
+
+      let winner = null;
+      const winnerDoc = winnerMap.get(locIdStr);
+
+      if (winnerDoc) {
+        const found = locationNomineesRaw.find(
+          (n) => String(n._id) === String(winnerDoc.employee._id || winnerDoc.employee)
+        );
+        if (found) {
+          winner = {
+            ...found,
+            announcedAt: winnerDoc.announcedAt,
+            isAuto: false,
+          };
+        }
+      } else if (maxVotes > 0 && topNominees.length === 1) {
+        const auto = topNominees[0];
+        winner = {
+          ...auto,
+          announcedAt: null,
+          isAuto: true,
+        };
+      }
+
+      locationsResults.push({
+        locationId: locIdStr,
+        name: loc.name,
+        code: loc.code,
+        totalVotes: locationTotal,
+        winner,
+      });
+    });
+
+    // ✅ UPDATED RECIPIENTS:
+    // Send to ALL employees in this cycle: voters + nominees (de-dupe)
+    const voterIds = (vote.voters || []).map((v) => String(v));
+    const nomineeIds = (vote.nominees || []).map((n) => String(n._id || n));
+    const allRecipientIdSet = new Set([...voterIds, ...nomineeIds]);
+    const allRecipientIds = Array.from(allRecipientIdSet);
+
+    const recipients = await Employee.find({
+      _id: { $in: allRecipientIds },
+    }).select("firstName lastName email employeeId");
+
+    if (!recipients || recipients.length === 0) {
+      return res.status(400).json({
+        message: "No employees found to notify for this vote",
+      });
+    }
+
+    const subject = `Vote results: ${vote.name}`;
+
+    let successCount = 0;
+    let failureCount = 0;
+    const errors = [];
+
+    // Build quick lookup for “is winner”
+    const winnerEmployeeIdSet = new Set(
+      locationsResults
+        .filter((l) => l.winner && l.winner.employeeId)
+        .map((l) => String(l.winner.employeeId))
+    );
+
+    for (const person of recipients) {
+      if (!person.email || !String(person.email).trim()) {
+        failureCount++;
+        errors.push({
+          employeeId: person.employeeId,
+          reason: "Missing email address",
+        });
+        continue;
+      }
+
+      const recipientName = `${person.firstName || ""} ${person.lastName || ""}`.trim() || "there";
+      const isWinnerSomewhere = winnerEmployeeIdSet.has(String(person.employeeId));
+
+      const html = buildWinnerSummaryEmailHtml({
+        voteName: vote.name,
+        recipientName,
+        locationsResults,
+        isWinnerSomewhere,
+      });
+
+      try {
+        await sendEmail({
+          to: person.email,
+          subject,
+          html,
+        });
+        successCount++;
+      } catch (err) {
+        failureCount++;
+        errors.push({
+          employeeId: person.employeeId,
+          email: person.email,
+          reason: err.message,
+        });
+      }
+    }
+
+    return res.json({
+      message: "Winner summary emails processed for this vote (all employees)",
+      totalRecipients: recipients.length,
+      successCount,
+      failureCount,
+      errors,
+    });
+  } catch (error) {
+    console.error("Send winner summary to nominees error:", error);
+    return res.status(500).json({
+      message: "Server error while sending winner summary emails",
     });
   }
 };
@@ -2231,4 +2351,5 @@ module.exports = {
   sendVoteInvites,
   getInviteDetails,
   castVoteWithInvite,
+  sendWinnerSummaryToNominees,
 };

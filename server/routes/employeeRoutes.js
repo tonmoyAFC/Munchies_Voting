@@ -7,17 +7,21 @@ const {
   updateEmployee,
   deleteEmployee,
   bulkCreateEmployees,
+  exportEmployeesCsv,
+  batchUpdateEmployees,
 } = require("../controllers/employeeController");
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage() });
 
-// Bulk CSV upload (must be before "/:id")
-router.post(
-  "/bulk-upload",
-  upload.single("file"),
-  bulkCreateEmployees
-);
+// NEW: Export employees as CSV
+router.get("/export-csv", exportEmployeesCsv);
+
+// Bulk CSV upload (create only – existing behaviour)
+router.post("/bulk-upload", upload.single("file"), bulkCreateEmployees);
+
+// NEW: Batch update (and create) via CSV
+router.post("/batch-update", upload.single("file"), batchUpdateEmployees);
 
 // Standard CRUD
 router.get("/", getEmployees);

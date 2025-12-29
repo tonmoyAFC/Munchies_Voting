@@ -37,6 +37,18 @@ transporter
     console.error("❌ Email transporter error:", err.message);
   });
 
+const stripHtmlToText = (html) => {
+  if (!html) return "";
+  return html
+    .replace(/<\/(p|div|tr|h1|h2|h3)>/gi, "\n")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+\n/g, "\n")
+    .replace(/\n\s+/g, "\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+};
+
 /**
  * Generic sendEmail helper
  * @param {Object} options
@@ -46,25 +58,15 @@ transporter
  * @param {string} [options.text] - plain text (optional)
  */
 const sendEmail = async ({ to, subject, html, text }) => {
-  if (!to) {
-    throw new Error("sendEmail: 'to' is required");
-  }
-  if (!subject) {
-    throw new Error("sendEmail: 'subject' is required");
-  }
-  if (!html && !text) {
-    throw new Error("sendEmail: 'html' or 'text' is required");
-  }
+  if (!to) throw new Error("sendEmail: 'to' is required");
+  if (!subject) throw new Error("sendEmail: 'subject' is required");
+  if (!html && !text) throw new Error("sendEmail: 'html' or 'text' is required");
 
   const mailOptions = {
     from: EMAIL_FROM || EMAIL_USER,
     to,
     subject,
-    text:
-      text ||
-      (html
-        ? html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()
-        : undefined),
+    text: text || (html ? stripHtmlToText(html) : undefined),
     html,
   };
 
