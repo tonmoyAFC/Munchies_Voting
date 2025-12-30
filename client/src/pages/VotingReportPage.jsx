@@ -1,5 +1,5 @@
 // client/src/pages/VotingReportPage.jsx
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Card,
   Typography,
@@ -9,8 +9,23 @@ import {
   message,
   Modal,
   Tag,
+  Empty,
+  Skeleton,
+  Divider,
+  Row,
+  Col,
+  Statistic,
+  Tooltip,
 } from "antd";
-import { ArrowLeftOutlined, TeamOutlined } from "@ant-design/icons";
+import {
+  ArrowLeftOutlined,
+  TeamOutlined,
+  CalendarOutlined,
+  EnvironmentOutlined,
+  TrophyOutlined,
+  ThunderboltOutlined,
+  CheckCircleOutlined,
+} from "@ant-design/icons";
 import axios from "axios";
 import { useNavigate, useParams } from "react-router-dom";
 
@@ -65,14 +80,11 @@ const VotingReportPage = () => {
   };
 
   const participationRate =
-    reportData &&
-    reportData.vote &&
-    reportData.vote.totalVoters > 0
-      ? (reportData.vote.totalBallots / reportData.vote.totalVoters) *
-        100
+    reportData && reportData.vote && reportData.vote.totalVoters > 0
+      ? (reportData.vote.totalBallots / reportData.vote.totalVoters) * 100
       : 0;
 
-  // 🔹 Open voters modal (moved from VotingManagementPage)
+  // 🔹 Open voters modal
   const openVotersModal = async () => {
     try {
       setVotersModalVisible(true);
@@ -85,8 +97,7 @@ const VotingReportPage = () => {
     } catch (error) {
       console.error("Fetch vote voters error:", error);
       const errorMessage =
-        error.response?.data?.message ||
-        "Failed to load voters for this vote.";
+        error.response?.data?.message || "Failed to load voters for this vote.";
       message.error(errorMessage);
       setVotersModalVisible(false);
       setVoterDetails([]);
@@ -106,7 +117,13 @@ const VotingReportPage = () => {
       key: "name",
       render: (_, record) => {
         const emp = record.employee;
-        return emp ? `${emp.firstName} ${emp.lastName}` : "-";
+        return emp ? (
+          <Text strong>
+            {emp.firstName} {emp.lastName}
+          </Text>
+        ) : (
+          "-"
+        );
       },
     },
     {
@@ -124,9 +141,11 @@ const VotingReportPage = () => {
       key: "hasVoted",
       render: (_, record) =>
         record.hasVoted ? (
-          <Tag color="green">Yes</Tag>
+          <Tag color="green" icon={<CheckCircleOutlined />}>
+            Yes
+          </Tag>
         ) : (
-          <Tag>No</Tag>
+          <Tag> No </Tag>
         ),
     },
     {
@@ -143,43 +162,53 @@ const VotingReportPage = () => {
       {
         title: "Nominee",
         key: "nominee",
-        render: (_, record) =>
-          `${record.firstName} ${record.lastName}`,
-      },
-      {
-        title: "Employee ID",
-        dataIndex: "employeeId",
-        key: "employeeId",
+        fixed: "left",
+        width: 220,
+        render: (_, record) => (
+          <Space direction="vertical" size={0}>
+            <Text strong>
+              {record.firstName} {record.lastName}
+            </Text>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              ID: {record.employeeId || "-"}
+            </Text>
+          </Space>
+        ),
       },
       {
         title: "Total Votes",
         dataIndex: "totalVotes",
         key: "totalVotes",
+        width: 120,
       },
       {
         title: "Total Points",
         dataIndex: "totalPoints",
         key: "totalPoints",
+        width: 120,
       },
       {
         title: "Overall %",
         key: "percentage",
+        width: 110,
         render: (_, record) =>
           `${record.percentage ? record.percentage.toFixed(1) : 0}%`,
       },
     ];
 
-    if (
-      !reportData ||
-      !reportData.vote ||
-      !reportData.vote.locations
-    ) {
+    if (!reportData || !reportData.vote || !reportData.vote.locations) {
       return baseCols;
     }
 
     const locationCols = reportData.vote.locations.map((loc) => ({
-      title: loc.name,
+      title: (
+        <Space size={6}>
+          <EnvironmentOutlined />
+          <span>{loc.name}</span>
+        </Space>
+      ),
       key: `loc-${loc._id}`,
+      width: 140,
       render: (_, record) => {
         const found =
           (record.votesByLocation || []).find(
@@ -192,137 +221,216 @@ const VotingReportPage = () => {
     return [...baseCols, ...locationCols];
   };
 
+  const globalColumnsMemo = useMemo(() => getGlobalColumns(), [reportData]);
+
+  const vote = reportData?.vote;
+
   return (
-    <Card
-      style={{
-        width: 1100,
-        maxWidth: "100%",
-        boxShadow: "0 2px 8px rgba(0,0,0,0.1)",
-      }}
-    >
-      <div
+    <div style={{ padding: 16 }}>
+      <Card
         style={{
-          marginBottom: 16,
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
+          width: 1200,
+          maxWidth: "100%",
+          margin: "0 auto",
+          borderRadius: 16,
+          border: "1px solid rgba(0,0,0,0.06)",
+          boxShadow: "0 10px 30px rgba(15, 23, 42, 0.10)",
+          background:
+            "linear-gradient(135deg, #ffffff 0%, #f8fafc 45%, #eff6ff 100%)",
         }}
+        bodyStyle={{ padding: 22 }}
       >
-        <div>
-          <Title level={3} style={{ marginBottom: 0 }}>
-            {reportData?.vote?.name || "Vote Report"}
-          </Title>
-          <Text type="secondary">
-            Detailed results by nominee.
-          </Text>
+        {/* Header */}
+        <div
+          style={{
+            marginBottom: 18,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-start",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
+          <Space direction="vertical" size={2}>
+            <Title level={3} style={{ margin: 0 }}>
+              {vote?.name || "Vote Report"}
+            </Title>
+            <Text type="secondary">Detailed results by nominee and store.</Text>
+          </Space>
+
+          <Space wrap>
+            <Button icon={<TeamOutlined />} onClick={openVotersModal}>
+              Voters
+            </Button>
+            <Button icon={<ArrowLeftOutlined />} onClick={goBack}>
+              Back to Voting Management
+            </Button>
+          </Space>
         </div>
-        <Space>
-          <Button
-            type="default"
-            icon={<TeamOutlined />}
-            onClick={openVotersModal}
-          >
-            Voters
-          </Button>
-          <Button
-            type="link"
-            icon={<ArrowLeftOutlined />}
-            onClick={goBack}
-          >
-            Back to Voting Management
-          </Button>
-        </Space>
-      </div>
 
-      {loading && !reportData ? (
-        <Text>Loading report...</Text>
-      ) : !reportData ? (
-        <Text type="secondary">
-          No report data available. Please go back and try again.
-        </Text>
-      ) : (
-        <>
-          {/* Overall Summary */}
-          <Card type="inner" style={{ marginBottom: 16 }}>
-            <Space
-              direction="vertical"
-              style={{ width: "100%" }}
-              size={4}
+        {/* Content */}
+        {loading && !reportData ? (
+          <Skeleton active paragraph={{ rows: 10 }} />
+        ) : !reportData ? (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description="No report data available. Please go back and try again."
+          />
+        ) : (
+          <>
+            {/* Summary */}
+            <Card
+              style={{
+                borderRadius: 14,
+                border: "1px solid rgba(0,0,0,0.06)",
+                marginBottom: 16,
+              }}
+              bodyStyle={{ padding: 14 }}
             >
-              <Text>
-                <strong>Voting window:</strong>{" "}
-                {formatDateTime(reportData.vote.startAt)} —{" "}
-                {formatDateTime(reportData.vote.endAt)}
-              </Text>
-              <Text>
-                <strong>Total voters allowed:</strong>{" "}
-                {reportData.vote.totalVoters}
-              </Text>
-              <Text>
-                <strong>
-                  Ballots submitted (employees who voted):
-                </strong>{" "}
-                {reportData.vote.totalBallots}
-              </Text>
-              <Text>
-                <strong>Total votes (all selections):</strong>{" "}
-                {reportData.vote.totalSelections}
-              </Text>
-              <Text>
-                <strong>Participation rate:</strong>{" "}
-                {participationRate.toFixed(1)}%
-              </Text>
-              <Text>
-                <strong>Locations:</strong>{" "}
-                {reportData.vote.locations
-                  .map((loc) => loc.name)
-                  .join(", ")}
-              </Text>
-              <Text>
-                <strong>Vote points (weight per vote):</strong>{" "}
-                {reportData.vote.votePoints}
-              </Text>
-            </Space>
-          </Card>
+              <Row gutter={[12, 12]}>
+                <Col xs={24} md={10}>
+                  <Space direction="vertical" size={2}>
+                    <Text type="secondary">
+                      <CalendarOutlined /> Voting window
+                    </Text>
+                    <Text strong>
+                      {formatDateTime(vote.startAt)} — {formatDateTime(vote.endAt)}
+                    </Text>
 
-          {/* Overall Nominee Breakdown (ONLY table kept) */}
+                    <Divider style={{ margin: "10px 0" }} />
+
+                    <Text type="secondary">
+                      <EnvironmentOutlined /> Locations
+                    </Text>
+                    <Text>
+                      {(vote.locations || []).map((l) => l.name).join(", ") || "-"}
+                    </Text>
+
+                    <Divider style={{ margin: "10px 0" }} />
+
+                    <Space size={8} wrap>
+                      <Tag icon={<ThunderboltOutlined />}>
+                        Vote points: <Text strong>{vote.votePoints}</Text>
+                      </Tag>
+                      <Tag icon={<TrophyOutlined />}>
+                        Nominees: <Text strong>{(reportData.nominees || []).length}</Text>
+                      </Tag>
+                    </Space>
+                  </Space>
+                </Col>
+
+                <Col xs={24} md={14}>
+                  <Row gutter={[12, 12]}>
+                    <Col xs={24} sm={8}>
+                      <Statistic title="Total Voters" value={vote.totalVoters} />
+                    </Col>
+                    <Col xs={24} sm={8}>
+                      <Statistic
+                        title={
+                          <Tooltip title="Employees who submitted a ballot">
+                            Ballots Submitted
+                          </Tooltip>
+                        }
+                        value={vote.totalBallots}
+                      />
+                    </Col>
+                    <Col xs={24} sm={8}>
+                      <Statistic
+                        title={
+                          <Tooltip title="Total selections across all ballots">
+                            Total Selections
+                          </Tooltip>
+                        }
+                        value={vote.totalSelections}
+                      />
+                    </Col>
+
+                    <Col xs={24} sm={8}>
+                      <Statistic
+                        title="Participation"
+                        value={Number(participationRate.toFixed(1))}
+                        suffix="%"
+                      />
+                    </Col>
+                    <Col xs={24} sm={8}>
+                      <Statistic
+                        title="Remaining"
+                        value={Math.max((vote.totalVoters || 0) - (vote.totalBallots || 0), 0)}
+                      />
+                    </Col>
+                    <Col xs={24} sm={8}>
+                      <Statistic
+                        title="Stores"
+                        value={(vote.locations || []).length || 0}
+                      />
+                    </Col>
+                  </Row>
+                </Col>
+              </Row>
+            </Card>
+
+            {/* Overall Nominee Breakdown */}
+            <Card
+              title={
+                <Space size={8}>
+                  <TrophyOutlined />
+                  <span>Overall Nominee Breakdown</span>
+                </Space>
+              }
+              style={{
+                borderRadius: 14,
+                border: "1px solid rgba(0,0,0,0.06)",
+              }}
+              bodyStyle={{ padding: 14 }}
+            >
+              <Table
+                rowKey="_id"
+                columns={globalColumnsMemo}
+                dataSource={reportData.nominees || []}
+                pagination={false}
+                size="middle"
+                scroll={{ x: "max-content" }}
+                style={{ borderRadius: 12, overflow: "hidden" }}
+              />
+            </Card>
+          </>
+        )}
+
+        {/* Voters Modal */}
+        <Modal
+          title={
+            reportData?.vote?.name
+              ? `Voters - ${reportData.vote.name}`
+              : "Voters"
+          }
+          open={votersModalVisible}
+          onCancel={closeVotersModal}
+          footer={null}
+          width={860}
+          styles={{
+            body: { paddingTop: 10 },
+          }}
+        >
           <Card
-            type="inner"
-            title="Overall Nominee Breakdown"
-            style={{ marginBottom: 16 }}
+            style={{
+              borderRadius: 14,
+              border: "1px solid rgba(0,0,0,0.06)",
+            }}
+            bodyStyle={{ padding: 12 }}
           >
             <Table
-              rowKey="_id"
-              columns={getGlobalColumns()}
-              dataSource={reportData.nominees || []}
+              rowKey={(record) => record.employee?._id || Math.random()}
+              columns={voterColumns}
+              dataSource={voterDetails}
+              loading={votersModalLoading}
               pagination={false}
+              size="middle"
+              scroll={{ x: "max-content" }}
             />
           </Card>
-        </>
-      )}
-
-      {/* Voters Modal (moved here from VotingManagementPage) */}
-      <Modal
-        title={
-          reportData?.vote?.name
-            ? `Voters - ${reportData.vote.name}`
-            : "Voters"
-        }
-        open={votersModalVisible}
-        onCancel={closeVotersModal}
-        footer={null}
-        width={700}
-      >
-        <Table
-          rowKey={(record) => record.employee?._id || Math.random()}
-          columns={voterColumns}
-          dataSource={voterDetails}
-          loading={votersModalLoading}
-          pagination={false}
-          size="middle"
-        />
-      </Modal>
-    </Card>
+        </Modal>
+      </Card>
+    </div>
   );
 };
 

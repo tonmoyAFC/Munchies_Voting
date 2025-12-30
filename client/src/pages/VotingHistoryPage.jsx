@@ -9,12 +9,24 @@ import {
   Tag,
   Modal,
   message,
+  Empty,
+  Skeleton,
+  Divider,
+  Row,
+  Col,
+  Statistic,
+  List,
 } from "antd";
 import {
   ArrowLeftOutlined,
   CopyOutlined,
   BarChartOutlined,
   TrophyOutlined,
+  CalendarOutlined,
+  EnvironmentOutlined,
+  UsergroupAddOutlined,
+  CheckCircleOutlined,
+  ExclamationCircleOutlined,
 } from "@ant-design/icons";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
@@ -82,21 +94,23 @@ const VotingHistoryPage = () => {
 
   const renderStatusTag = (record) => {
     const baseStyle = {
-      borderRadius: 16,
-      padding: "0 12px",
+      borderRadius: 999,
+      padding: "2px 10px",
       fontSize: 12,
+      fontWeight: 500,
+      border: "none",
     };
 
     if (record.hasEnded) {
       return (
-        <Tag color="red" style={baseStyle}>
+        <Tag color="red" style={baseStyle} icon={<ExclamationCircleOutlined />}>
           Ended
         </Tag>
       );
     }
     if (record.isActive) {
       return (
-        <Tag color="green" style={baseStyle}>
+        <Tag color="green" style={baseStyle} icon={<CheckCircleOutlined />}>
           Active
         </Tag>
       );
@@ -147,8 +161,7 @@ const VotingHistoryPage = () => {
     } catch (error) {
       console.error("Fetch winners error (history):", error);
       const errorMessage =
-        error.response?.data?.message ||
-        "Failed to load winners for this vote.";
+        error.response?.data?.message || "Failed to load winners for this vote.";
       message.error(errorMessage);
       setWinnerModalVisible(false);
       setCurrentWinnerVote(null);
@@ -232,78 +245,96 @@ const VotingHistoryPage = () => {
     return (
       <Card
         key={location.locationId}
-        type="inner"
-        title={`${name} (${code})`}
-        style={{ marginBottom: 12 }}
+        style={{
+          borderRadius: 14,
+          border: "1px solid rgba(0,0,0,0.06)",
+          overflow: "hidden",
+          marginBottom: 12,
+        }}
+        bodyStyle={{ padding: 14 }}
       >
-        <Text style={{ display: "block", marginBottom: 8 }}>
-          <strong>Total votes in this store:</strong> {totalVotes}
-        </Text>
+        <Row align="middle" justify="space-between" gutter={[12, 12]}>
+          <Col>
+            <Space direction="vertical" size={2}>
+              <Text strong style={{ fontSize: 14 }}>
+                {name} <Text type="secondary">({code})</Text>
+              </Text>
+              <Text type="secondary">
+                Total votes in this store: <Text strong>{totalVotes}</Text>
+              </Text>
+            </Space>
+          </Col>
 
-        {officialWinner ? (
-          <div style={{ marginBottom: 8 }}>
-            <Tag color="green">
-              Winner{officialWinner.isAuto ? " (auto)" : ""}
-            </Tag>{" "}
-            <Text strong>
-              {officialWinner.firstName} {officialWinner.lastName}
-            </Text>{" "}
-            <Text type="secondary">({officialWinner.employeeId})</Text>
-            <Text type="secondary" style={{ display: "block" }}>
-              Store votes: <strong>{officialWinner.locationVotes}</strong> |
-              Points: <strong>{officialWinner.locationPoints}</strong> | Store
-              %:{" "}
-              <strong>
-                {officialWinner.locationPercentage.toFixed(1)}%
-              </strong>
-            </Text>
-          </div>
-        ) : topNominees && topNominees.length > 0 ? (
-          <div style={{ marginBottom: 8 }}>
-            <Tag color="gold">
-              {voteHasEnded ? "Top votes (tie)" : "Current leader"}
-            </Tag>{" "}
-            {topNominees.map((n) => (
-              <span key={n._id} style={{ marginRight: 8 }}>
+          <Col>
+            {officialWinner ? (
+              <Space direction="vertical" size={4} align="end">
+                <Tag color="green" icon={<TrophyOutlined />}>
+                  Winner{officialWinner.isAuto ? " (auto)" : ""}
+                </Tag>
                 <Text strong>
-                  {n.firstName} {n.lastName}
-                </Text>{" "}
-                <Text type="secondary">({n.employeeId})</Text>
-              </span>
-            ))}
-          </div>
-        ) : (
-          <Text type="secondary">
-            No votes have been cast in this store yet.
-          </Text>
-        )}
+                  {officialWinner.firstName} {officialWinner.lastName}{" "}
+                  <Text type="secondary">({officialWinner.employeeId})</Text>
+                </Text>
+                <Space size={8} wrap>
+                  <Tag>
+                    Votes: <Text strong>{officialWinner.locationVotes}</Text>
+                  </Tag>
+                  <Tag>
+                    Points: <Text strong>{officialWinner.locationPoints}</Text>
+                  </Tag>
+                  <Tag>
+                    Store %:{" "}
+                    <Text strong>
+                      {officialWinner.locationPercentage.toFixed(1)}%
+                    </Text>
+                  </Tag>
+                </Space>
+              </Space>
+            ) : topNominees && topNominees.length > 0 ? (
+              <Space direction="vertical" size={4} align="end">
+                <Tag color="gold">
+                  {voteHasEnded ? "Top votes (tie)" : "Current leader"}
+                </Tag>
+                <Space size={10} wrap>
+                  {topNominees.map((n) => (
+                    <Text key={n._id} strong>
+                      {n.firstName} {n.lastName}{" "}
+                      <Text type="secondary">({n.employeeId})</Text>
+                    </Text>
+                  ))}
+                </Space>
+              </Space>
+            ) : (
+              <Tag color="default">No votes yet</Tag>
+            )}
+          </Col>
+        </Row>
 
-        {isTie && voteHasEnded && (
-          <Text
-            type="warning"
-            style={{ display: "block", marginBottom: 8 }}
-          >
-            Tie detected – please mark the official winner from the top nominees
-            below.
-          </Text>
-        )}
-
-        {!voteHasEnded && voteIsActive && (
-          <Text
-            type="secondary"
-            style={{ display: "block", marginBottom: 8 }}
-          >
-            Voting is still active. Showing current leaders based on highest
-            votes so far.
-          </Text>
-        )}
-
-        {nominees && nominees.length > 0 && (
+        {(isTie && voteHasEnded) || (!voteHasEnded && voteIsActive) ? (
           <>
-            <Text strong style={{ display: "block", marginBottom: 4 }}>
-              Nominees
-            </Text>
-            {nominees.map((nominee) => {
+            <Divider style={{ margin: "12px 0" }} />
+            {isTie && voteHasEnded && (
+              <Text type="warning" style={{ display: "block" }}>
+                Tie detected – please mark the official winner from the top
+                nominees below.
+              </Text>
+            )}
+            {!voteHasEnded && voteIsActive && (
+              <Text type="secondary" style={{ display: "block" }}>
+                Voting is still active. Showing current leaders based on highest
+                votes so far.
+              </Text>
+            )}
+          </>
+        ) : (
+          <Divider style={{ margin: "12px 0" }} />
+        )}
+
+        {nominees && nominees.length > 0 ? (
+          <List
+            dataSource={nominees}
+            itemLayout="vertical"
+            renderItem={(nominee) => {
               const isOfficial =
                 officialWinner &&
                 String(officialWinner._id) === String(nominee._id);
@@ -315,61 +346,13 @@ const VotingHistoryPage = () => {
                 nominee.locationVotes > 0;
 
               return (
-                <div
+                <List.Item
                   key={nominee._id}
                   style={{
-                    padding: "8px 0",
-                    borderTop: "1px solid #f0f0f0",
+                    padding: "10px 0",
+                    borderBottom: "1px solid rgba(0,0,0,0.05)",
                   }}
-                >
-                  <Space
-                    style={{
-                      width: "100%",
-                      justifyContent: "space-between",
-                      alignItems: "flex-start",
-                    }}
-                  >
-                    <div>
-                      <Space direction="vertical" size={0}>
-                        <span>
-                          {nominee.isTop && (
-                            <Tag color="gold" style={{ marginRight: 4 }}>
-                              Top votes
-                            </Tag>
-                          )}
-                          <Text strong>
-                            {nominee.firstName} {nominee.lastName}
-                          </Text>{" "}
-                          <Text type="secondary">
-                            ({nominee.employeeId})
-                          </Text>
-                          {isOfficial && (
-                            <Tag
-                              color="green"
-                              style={{ marginLeft: 4 }}
-                            >
-                              Official winner
-                            </Tag>
-                          )}
-                        </span>
-                        <Text type="secondary">
-                          Store votes:{" "}
-                          <strong>{nominee.locationVotes}</strong> | Points:{" "}
-                          <strong>{nominee.locationPoints}</strong> | Store %:{" "}
-                          <strong>
-                            {nominee.locationPercentage.toFixed(1)}%
-                          </strong>
-                        </Text>
-                        <Text type="secondary">
-                          Total votes (all stores):{" "}
-                          <strong>{nominee.totalVotes}</strong> | Total points:{" "}
-                          <strong>{nominee.totalPoints}</strong> | Overall %:{" "}
-                          <strong>
-                            {nominee.overallPercentage.toFixed(1)}%
-                          </strong>
-                        </Text>
-                      </Space>
-                    </div>
+                  extra={
                     <Button
                       size="small"
                       type={isOfficial ? "primary" : "default"}
@@ -378,11 +361,76 @@ const VotingHistoryPage = () => {
                     >
                       {isOfficial ? "Official winner" : "Mark as winner"}
                     </Button>
+                  }
+                >
+                  <Space direction="vertical" size={4} style={{ width: "100%" }}>
+                    <Space size={8} wrap>
+                      {nominee.isTop && (
+                        <Tag color="gold" style={{ borderRadius: 999 }}>
+                          Top votes
+                        </Tag>
+                      )}
+                      <Text strong>
+                        {nominee.firstName} {nominee.lastName}
+                      </Text>
+                      <Text type="secondary">({nominee.employeeId})</Text>
+                      {isOfficial && (
+                        <Tag color="green" style={{ borderRadius: 999 }}>
+                          Official winner
+                        </Tag>
+                      )}
+                    </Space>
+
+                    <Row gutter={[12, 8]}>
+                      <Col xs={24} sm={8}>
+                        <Statistic
+                          title="Store Votes"
+                          value={nominee.locationVotes}
+                        />
+                      </Col>
+                      <Col xs={24} sm={8}>
+                        <Statistic title="Points" value={nominee.locationPoints} />
+                      </Col>
+                      <Col xs={24} sm={8}>
+                        <Statistic
+                          title="Store %"
+                          value={nominee.locationPercentage.toFixed(1)}
+                          suffix="%"
+                        />
+                      </Col>
+                    </Row>
+
+                    <Row gutter={[12, 8]}>
+                      <Col xs={24} sm={8}>
+                        <Statistic
+                          title="Total Votes (All Stores)"
+                          value={nominee.totalVotes}
+                        />
+                      </Col>
+                      <Col xs={24} sm={8}>
+                        <Statistic
+                          title="Total Points"
+                          value={nominee.totalPoints}
+                        />
+                      </Col>
+                      <Col xs={24} sm={8}>
+                        <Statistic
+                          title="Overall %"
+                          value={nominee.overallPercentage.toFixed(1)}
+                          suffix="%"
+                        />
+                      </Col>
+                    </Row>
                   </Space>
-                </div>
+                </List.Item>
               );
-            })}
-          </>
+            }}
+          />
+        ) : (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description="No nominees found for this store."
+          />
         )}
       </Card>
     );
@@ -400,44 +448,62 @@ const VotingHistoryPage = () => {
 
   const columns = [
     {
-      title: "Vote Name",
+      title: "Vote",
       dataIndex: "name",
       key: "name",
+      render: (value) => <Text strong>{value}</Text>,
     },
     {
       title: "Locations",
       key: "locations",
       render: (_, record) =>
-        record.locations && record.locations.length > 0
-          ? record.locations.map((loc) => loc.name).join(", ")
-          : "-",
+        record.locations && record.locations.length > 0 ? (
+          <Space size={6} wrap>
+            {record.locations.slice(0, 3).map((loc) => (
+              <Tag key={loc._id || loc.name} style={{ borderRadius: 999 }}>
+                {loc.name}
+              </Tag>
+            ))}
+            {record.locations.length > 3 && (
+              <Tag style={{ borderRadius: 999 }}>
+                +{record.locations.length - 3} more
+              </Tag>
+            )}
+          </Space>
+        ) : (
+          "-"
+        ),
     },
     {
-      title: "Start",
-      dataIndex: "startAt",
-      key: "startAt",
-      render: (value) => formatDateTimeUK(value),
+      title: "Window",
+      key: "window",
+      render: (_, record) => (
+        <Space direction="vertical" size={0}>
+          <Text type="secondary">
+            <CalendarOutlined /> Start: {formatDateTimeUK(record.startAt)}
+          </Text>
+          <Text type="secondary">
+            <CalendarOutlined /> End: {formatDateTimeUK(record.endAt)}
+          </Text>
+        </Space>
+      ),
     },
     {
-      title: "End",
-      dataIndex: "endAt",
-      key: "endAt",
-      render: (value) => formatDateTimeUK(value),
-    },
-    {
-      title: "Voters",
-      key: "voters",
-      render: (_, record) => record.totalVoters || 0,
-    },
-    {
-      title: "Voted",
-      key: "voted",
-      render: (_, record) => record.totalVotesCast || 0,
-    },
-    {
-      title: "Remaining",
-      key: "remaining",
-      render: (_, record) => record.remainingVoters || 0,
+      title: "Progress",
+      key: "progress",
+      render: (_, record) => (
+        <Space size={10} wrap>
+          <Tag style={{ borderRadius: 999 }} icon={<UsergroupAddOutlined />}>
+            Voters: <Text strong>{record.totalVoters || 0}</Text>
+          </Tag>
+          <Tag style={{ borderRadius: 999 }}>
+            Voted: <Text strong>{record.totalVotesCast || 0}</Text>
+          </Tag>
+          <Tag style={{ borderRadius: 999 }}>
+            Remaining: <Text strong>{record.remainingVoters || 0}</Text>
+          </Tag>
+        </Space>
+      ),
     },
     {
       title: "Status",
@@ -447,18 +513,18 @@ const VotingHistoryPage = () => {
     {
       title: "Actions",
       key: "actions",
+      fixed: "right",
+      width: 260,
       render: (_, record) => (
         <Space size="small" wrap>
           <Button
-            type="default"
             size="small"
             icon={<CopyOutlined />}
             onClick={() => copyVoteLink(record)}
           >
-            Copy Link
+            Copy
           </Button>
           <Button
-            type="default"
             size="small"
             icon={<BarChartOutlined />}
             onClick={() => openReportPage(record)}
@@ -466,8 +532,8 @@ const VotingHistoryPage = () => {
             Report
           </Button>
           <Button
-            type="default"
             size="small"
+            type="primary"
             icon={<TrophyOutlined />}
             onClick={() => openWinnerModal(record)}
           >
@@ -480,70 +546,68 @@ const VotingHistoryPage = () => {
 
   return (
     <>
-      <Card
-        style={{
-          width: 1200,
-          maxWidth: "100%",
-          boxShadow: "0 8px 24px rgba(15, 23, 42, 0.12)",
-          borderRadius: 16,
-          border: "1px solid #f0f0f0",
-          background:
-            "linear-gradient(135deg, #f9fafb 0%, #eff6ff 50%, #ffffff 100%)",
-        }}
-        bodyStyle={{ padding: 24 }}
-      >
-        <div
+      <div style={{ padding: 16 }}>
+        <Card
           style={{
-            marginBottom: 24,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: 16,
+            width: 1200,
+            maxWidth: "100%",
+            margin: "0 auto",
+            boxShadow: "0 10px 30px rgba(15, 23, 42, 0.10)",
+            borderRadius: 16,
+            border: "1px solid rgba(0,0,0,0.06)",
+            background:
+              "linear-gradient(135deg, #ffffff 0%, #f8fafc 45%, #eff6ff 100%)",
           }}
+          bodyStyle={{ padding: 22 }}
         >
-          <div>
-            <Title
-              level={3}
-              style={{ marginBottom: 4, color: "#0f172a" }}
-            >
-              All Votes
-            </Title>
-            <Text type="secondary">
-              History of every vote that has been created.
-            </Text>
-          </div>
-          <Button
-            type="link"
-            icon={<ArrowLeftOutlined />}
-            onClick={goBackToManagement}
-          >
-            Back to Voting Management
-          </Button>
-        </div>
-
-        {allVotesList.length === 0 ? (
           <div
             style={{
-              padding: 32,
-              textAlign: "center",
+              marginBottom: 18,
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "flex-start",
+              gap: 16,
+              flexWrap: "wrap",
             }}
           >
-            <Text type="secondary">
-              No votes found. Create a new vote in Voting Management to see it
-              here.
-            </Text>
+            <Space direction="vertical" size={2}>
+              <Title level={3} style={{ margin: 0 }}>
+                Voting History
+              </Title>
+              <Text type="secondary">
+                Browse all votes created so far and access reports or winners.
+              </Text>
+            </Space>
+
+            <Button icon={<ArrowLeftOutlined />} onClick={goBackToManagement}>
+              Back to Voting Management
+            </Button>
           </div>
-        ) : (
-          <Table
-            rowKey="_id"
-            columns={columns}
-            dataSource={allVotesList}
-            loading={loadingAny}
-            pagination={false}
-            size="middle"
-          />
-        )}
-      </Card>
+
+          {loadingAny ? (
+            <Skeleton active paragraph={{ rows: 8 }} />
+          ) : allVotesList.length === 0 ? (
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description="No votes found. Create a new vote in Voting Management to see it here."
+            />
+          ) : (
+            <Table
+              rowKey="_id"
+              columns={columns}
+              dataSource={allVotesList}
+              loading={loadingAny}
+              pagination={false}
+              size="middle"
+              scroll={{ x: 1100 }}
+              style={{
+                borderRadius: 12,
+                overflow: "hidden",
+              }}
+            />
+          )}
+        </Card>
+      </div>
 
       {/* Winner Modal */}
       <Modal
@@ -553,47 +617,83 @@ const VotingHistoryPage = () => {
         open={winnerModalVisible}
         onCancel={closeWinnerModal}
         footer={null}
-        width={800}
+        width={920}
+        styles={{
+          body: { paddingTop: 10 },
+        }}
       >
         {winnerModalLoading ? (
-          <Text>Loading winner...</Text>
+          <Skeleton active paragraph={{ rows: 8 }} />
         ) : !winnerData ? (
-          <Text type="secondary">
-            No winner data available for this vote yet.
-          </Text>
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description="No winner data available for this vote yet."
+          />
         ) : (
           <>
-            <Space
-              direction="vertical"
-              size={4}
-              style={{ marginBottom: 16 }}
+            {/* Vote Summary */}
+            <Card
+              style={{
+                borderRadius: 14,
+                marginBottom: 14,
+                border: "1px solid rgba(0,0,0,0.06)",
+              }}
+              bodyStyle={{ padding: 14 }}
             >
-              <Text>
-                <strong>Vote:</strong> {winnerData.vote.name}
-              </Text>
-              <Text>
-                <strong>Voting window:</strong>{" "}
-                {formatDateTimeUK(winnerData.vote.startAt)} —{" "}
-                {formatDateTimeUK(winnerData.vote.endAt)}
-              </Text>
-              <Text>
-                <strong>Status:</strong>{" "}
-                {winnerData.vote.isActive
-                  ? "Active"
-                  : winnerData.vote.hasEnded
-                  ? "Ended"
-                  : "Upcoming"}
-              </Text>
-            </Space>
+              <Row gutter={[12, 12]}>
+                <Col xs={24} md={10}>
+                  <Space direction="vertical" size={2}>
+                    <Text type="secondary">Vote</Text>
+                    <Text strong style={{ fontSize: 16 }}>
+                      {winnerData.vote.name}
+                    </Text>
+                    <Text type="secondary">
+                      <CalendarOutlined />{" "}
+                      {formatDateTimeUK(winnerData.vote.startAt)} —{" "}
+                      {formatDateTimeUK(winnerData.vote.endAt)}
+                    </Text>
+                  </Space>
+                </Col>
 
+                <Col xs={24} md={14}>
+                  <Row gutter={[12, 12]}>
+                    <Col xs={24} sm={8}>
+                      <Statistic
+                        title="Status"
+                        value={
+                          winnerData.vote.isActive
+                            ? "Active"
+                            : winnerData.vote.hasEnded
+                            ? "Ended"
+                            : "Upcoming"
+                        }
+                      />
+                    </Col>
+                    <Col xs={24} sm={8}>
+                      <Statistic
+                        title="Locations"
+                        value={(winnerData.locations || []).length}
+                        prefix={<EnvironmentOutlined />}
+                      />
+                    </Col>
+                    <Col xs={24} sm={8}>
+                      <Statistic title="Tie Handling" value="Manual when tie" />
+                    </Col>
+                  </Row>
+                </Col>
+              </Row>
+            </Card>
+
+            {/* Locations */}
             {winnerData.locations && winnerData.locations.length > 0 ? (
-              winnerData.locations.map((loc) =>
-                renderWinnerLocationCard(loc)
-              )
+              <Space direction="vertical" size={12} style={{ width: "100%" }}>
+                {winnerData.locations.map((loc) => renderWinnerLocationCard(loc))}
+              </Space>
             ) : (
-              <Text type="secondary">
-                No locations configured for this vote.
-              </Text>
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description="No locations configured for this vote."
+              />
             )}
           </>
         )}

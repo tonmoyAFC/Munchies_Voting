@@ -602,9 +602,7 @@ const getVotes = async (req, res) => {
                 if (locationTotal <= 0) continue;
 
                 const locationNominees = nominees.map((n) => {
-                  const locData = (n.votesByLocation || []).find(
-                    (v) => v.locationId === locIdStr
-                  );
+                  const locData = (n.votesByLocation || []).find((v) => v.locationId === locIdStr);
                   const locVotes = locData ? locData.votes : 0;
                   return {
                     _id: n._id,
@@ -1563,7 +1561,7 @@ const castVote = async (req, res) => {
    ============================ */
 
 // POST /api/votes/:id/send-invites
-// Nominees receive link + nominee list; other voters get link only
+// UPDATED: Everyone receives link + nominee list (first 3, then "and X others" if more)
 const sendVoteInvites = async (req, res) => {
   try {
     const { id } = req.params;
@@ -1614,19 +1612,32 @@ const sendVoteInvites = async (req, res) => {
       }
     }
 
-    // nominee detection
-    const nomineeIdSet = new Set((vote.nominees || []).map((n) => String(n._id || n)));
+    // Build nominee list HTML for everyone (limit to 3 + "and X others")
+    const allNominees = Array.isArray(vote.nominees) ? vote.nominees : [];
+    const nomineePreview = allNominees.slice(0, 3);
+    const remainingCount = Math.max(allNominees.length - nomineePreview.length, 0);
 
     const nomineeListHtml =
-      vote.nominees && vote.nominees.length > 0
-        ? `<p style="margin:16px 0 8px;font-weight:600;font-size:14px;color:#111827;">
-             Nominee list for this cycle:
-           </p>
-           <ul style="padding-left:18px;margin:0 0 16px 0;font-size:13px;color:#374151;">
-             ${vote.nominees
-               .map((n) => `<li>${n.firstName} ${n.lastName} (${n.employeeId})</li>`)
-               .join("")}
-           </ul>`
+      allNominees.length > 0
+        ? `
+          <div style="margin:0 0 16px;padding:12px 14px;border-radius:12px;background:#f8fafc;border:1px solid #e5e7eb;">
+            <p style="margin:0 0 8px;font-weight:700;font-size:13px;color:#111827;">
+              Nominees for this cycle
+            </p>
+            <ul style="padding-left:18px;margin:0;font-size:13px;color:#374151;line-height:1.55;">
+              ${nomineePreview
+                .map((n) => `<li>${n.firstName} ${n.lastName} (${n.employeeId})</li>`)
+                .join("")}
+              ${
+                remainingCount > 0
+                  ? `<li style="list-style:none;padding-left:0;margin-top:6px;color:#6b7280;">
+                       and ${remainingCount} others
+                     </li>`
+                  : ""
+              }
+            </ul>
+          </div>
+        `
         : "";
 
     let successCount = 0;
@@ -1665,10 +1676,10 @@ const sendVoteInvites = async (req, res) => {
       const link = `${CLIENT_BASE_URL}/vote/${vote._id}/invite/${invite.token}`;
 
       const subject = `Voting invite: ${vote.name}`;
-      const isNominee = nomineeIdSet.has(String(voter._id));
 
       // Base email content (everyone gets this)
-      let html = `
+      // Nominee list MUST appear before the button
+      const html = `
         <div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background-color:#f3f4f6; padding:24px;">
           <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 12px 30px rgba(15,23,42,0.18);">
             <div style="background:linear-gradient(135deg,#6366f1,#a855f7);padding:20px 24px;color:#ffffff;">
@@ -1686,6 +1697,9 @@ const sendVoteInvites = async (req, res) => {
                 You have been invited to vote in
                 <strong>${vote.name}</strong>.
               </p>
+
+              ${nomineeListHtml}
+
               <p style="margin:0 0 12px;font-size:13px;color:#4b5563;">
                 Please use the button below to cast your vote. This link can be used
                 <strong>only once</strong>, and it is unique to you.
@@ -1712,21 +1726,7 @@ const sendVoteInvites = async (req, res) => {
                 Or copy and paste this link into your browser:<br/>
                 <span style="font-family:monospace;font-size:11px;color:#111827;">${link}</span>
               </p>
-      `;
 
-      // Extra list ONLY for nominees
-      if (isNominee && nomineeListHtml) {
-        html += `
-              <div style="margin-top:8px;padding:12px 14px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe;">
-                <p style="margin:0 0 6px;font-size:13px;font-weight:600;color:#1d4ed8;">
-                  You are one of the nominees in this cycle.
-                </p>
-                ${nomineeListHtml}
-              </div>
-        `;
-      }
-
-      html += `
               <p style="margin:16px 0 0;font-size:11px;color:#9ca3af;">
                 If you did not expect this email, you can safely ignore it.
               </p>
@@ -2008,11 +2008,16 @@ const castVoteWithInvite = async (req, res) => {
 };
 
 /* ============================
-   Notify ALL employees with winners
+   Notify emails (winners)
    ============================ */
 
 // Professional HTML email template (inline CSS; email-safe)
-const buildWinnerSummaryEmailHtml = ({ voteName, recipientName, locationsResults, isWinnerSomewhere }) => {
+const buildWinnerSummaryEmailHtml = ({
+  voteName,
+  recipientName,
+  locationsResults,
+  isWinnerSomewhere,
+}) => {
   const rowsHtml = locationsResults
     .map((loc) => {
       const storeLabel = `${loc.name} (${loc.code})`;
@@ -2335,6 +2340,234 @@ const sendWinnerSummaryToNominees = async (req, res) => {
   }
 };
 
+/* ============================
+   ✅ NEW: Notify ONLY ONE STORE (per-location)
+   ============================ */
+
+// POST /api/votes/:id/notify-location-winner
+// Sends winner summary email ONLY to employees of ONE store (location) for this vote cycle.
+const sendWinnerSummaryToLocation = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { locationId } = req.body || {};
+
+    if (!locationId) {
+      return res.status(400).json({
+        message: "locationId is required",
+      });
+    }
+
+    const locIdStr = String(locationId);
+
+    const vote = await Vote.findById(id)
+      .populate("locations", "name code")
+      .populate({
+        path: "nominees",
+        populate: {
+          path: "locations",
+          select: "name code",
+        },
+      })
+      .populate({
+        path: "winners.employee",
+        select: "firstName lastName employeeId",
+      })
+      .populate({
+        path: "winners.location",
+        select: "name code",
+      });
+
+    if (!vote) {
+      return res.status(404).json({
+        message: "Vote not found",
+      });
+    }
+
+    const now = new Date();
+    if (now <= vote.endAt) {
+      return res.status(400).json({
+        message: "Store winner notification can only be sent after the voting cycle has ended",
+      });
+    }
+
+    // Validate location is part of this vote
+    const locationDoc = (vote.locations || []).find((l) => String(l._id) === locIdStr);
+    if (!locationDoc) {
+      return res.status(400).json({
+        message: "Location is not part of this vote",
+      });
+    }
+
+    // Compute results for all locations, then filter to one location (safe, logic unchanged)
+    const voteCasts = await VoteCast.find({
+      vote: id,
+    }).populate({
+      path: "nominees",
+      populate: {
+        path: "locations",
+        select: "name code",
+      },
+    });
+
+    const stats = computeVoteStats(vote, voteCasts);
+    const { nominees, raw, voteMeta } = stats;
+    const { locationSummaryMap, votePoints } = raw;
+
+    const winnerMap = new Map();
+    (vote.winners || []).forEach((w) => {
+      if (!w.location || !w.employee) return;
+      const locKey = String(w.location._id || w.location);
+      winnerMap.set(locKey, w);
+    });
+
+    // Build location result for this specific store only
+    const locSummary = locationSummaryMap.get(locIdStr);
+    const locationTotal = locSummary ? locSummary.totalNomineeVotes : 0;
+
+    const locationNomineesRaw = nominees.map((n) => {
+      const locData = (n.votesByLocation || []).find((v) => v.locationId === locIdStr);
+      const locVotes = locData ? locData.votes : 0;
+      const locPoints = locVotes * votePoints;
+      const locPct = locationTotal > 0 ? (locVotes / locationTotal) * 100 : 0;
+
+      return {
+        _id: n._id,
+        firstName: n.firstName,
+        lastName: n.lastName,
+        employeeId: n.employeeId,
+        totalVotes: n.totalVotes,
+        totalPoints: n.totalPoints,
+        overallPercentage: n.percentage,
+        locationVotes: locVotes,
+        locationPoints: locPoints,
+        locationPercentage: locPct,
+      };
+    });
+
+    let maxVotes = 0;
+    locationNomineesRaw.forEach((n) => {
+      if (n.locationVotes > maxVotes) maxVotes = n.locationVotes;
+    });
+
+    const topNominees =
+      maxVotes > 0 ? locationNomineesRaw.filter((n) => n.locationVotes === maxVotes) : [];
+
+    let winner = null;
+    const winnerDoc = winnerMap.get(locIdStr);
+
+    if (winnerDoc) {
+      const found = locationNomineesRaw.find(
+        (n) => String(n._id) === String(winnerDoc.employee._id || winnerDoc.employee)
+      );
+      if (found) {
+        winner = {
+          ...found,
+          announcedAt: winnerDoc.announcedAt,
+          isAuto: false,
+        };
+      }
+    } else if (maxVotes > 0 && topNominees.length === 1) {
+      winner = {
+        ...topNominees[0],
+        announcedAt: null,
+        isAuto: true,
+      };
+    }
+
+    const locationsResults = [
+      {
+        locationId: locIdStr,
+        name: locationDoc.name,
+        code: locationDoc.code,
+        totalVotes: locationTotal,
+        winner,
+      },
+    ];
+
+    // Recipients: ALL employees in this vote cycle (voters + nominees) BUT ONLY those assigned to this location
+    const voterIds = (vote.voters || []).map((v) => String(v));
+    const nomineeIds = (vote.nominees || []).map((n) => String(n._id || n));
+    const allRecipientIdSet = new Set([...voterIds, ...nomineeIds]);
+    const allRecipientIds = Array.from(allRecipientIdSet);
+
+    // IMPORTANT: Filter by locations: locIdStr
+    const recipients = await Employee.find({
+      _id: { $in: allRecipientIds },
+      locations: locIdStr,
+    }).select("firstName lastName email employeeId");
+
+    if (!recipients || recipients.length === 0) {
+      return res.status(400).json({
+        message: "No employees found for this store in this vote cycle",
+      });
+    }
+
+    const subject = `Vote results (${locationDoc.code}): ${vote.name}`;
+
+    // Winner check for THIS store only
+    const winnerEmployeeIdSet = new Set(
+      locationsResults
+        .filter((l) => l.winner && l.winner.employeeId)
+        .map((l) => String(l.winner.employeeId))
+    );
+
+    let successCount = 0;
+    let failureCount = 0;
+    const errors = [];
+
+    for (const person of recipients) {
+      if (!person.email || !String(person.email).trim()) {
+        failureCount++;
+        errors.push({
+          employeeId: person.employeeId,
+          reason: "Missing email address",
+        });
+        continue;
+      }
+
+      const recipientName = `${person.firstName || ""} ${person.lastName || ""}`.trim() || "there";
+      const isWinnerSomewhere = winnerEmployeeIdSet.has(String(person.employeeId));
+
+      const html = buildWinnerSummaryEmailHtml({
+        voteName: vote.name,
+        recipientName,
+        locationsResults, // ONLY ONE STORE
+        isWinnerSomewhere,
+      });
+
+      try {
+        await sendEmail({
+          to: person.email,
+          subject,
+          html,
+        });
+        successCount++;
+      } catch (err) {
+        failureCount++;
+        errors.push({
+          employeeId: person.employeeId,
+          email: person.email,
+          reason: err.message,
+        });
+      }
+    }
+
+    return res.json({
+      message: `Store winner notification processed for ${locationDoc.name} (${locationDoc.code})`,
+      location: { _id: locIdStr, name: locationDoc.name, code: locationDoc.code },
+      totalRecipients: recipients.length,
+      successCount,
+      failureCount,
+      errors,
+    });
+  } catch (error) {
+    console.error("Send winner summary to location error:", error);
+    return res.status(500).json({
+      message: "Server error while sending store winner notifications",
+    });
+  }
+};
+
 module.exports = {
   createVote,
   updateVote,
@@ -2351,5 +2584,6 @@ module.exports = {
   sendVoteInvites,
   getInviteDetails,
   castVoteWithInvite,
-  sendWinnerSummaryToNominees,
+  sendWinnerSummaryToNominees,     // global
+  sendWinnerSummaryToLocation,     // ✅ per-store (new)
 };

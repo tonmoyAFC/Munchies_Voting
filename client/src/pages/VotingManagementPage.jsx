@@ -89,6 +89,9 @@ const VotingManagementPage = () => {
   const [currentWinnerVote, setCurrentWinnerVote] = useState(null);
   const [winnerData, setWinnerData] = useState(null);
 
+  // ✅ NEW: per-store notify loading state (inside winner modal)
+  const [notifyingStoreKey, setNotifyingStoreKey] = useState(null);
+
   // 🔹 Send-invites modal state
   const [sendInvitesModalVisible, setSendInvitesModalVisible] = useState(false);
   const [sendInvitesModalLoading, setSendInvitesModalLoading] = useState(false);
@@ -407,7 +410,7 @@ const VotingManagementPage = () => {
       let res;
 
       if (sendModeSelection === "notifyWinners") {
-        // New endpoint: notify nominees with winner list
+        // Existing global behaviour: notify nominees/voters with winner list (your existing endpoint)
         res = await axios.post(`${API_BASE}/votes/${voteId}/notify-nominees-winners`);
       } else {
         // Existing behaviour: send invites to voters (all / selected)
@@ -480,6 +483,40 @@ const VotingManagementPage = () => {
     setWinnerModalVisible(false);
     setCurrentWinnerVote(null);
     setWinnerData(null);
+    setNotifyingStoreKey(null);
+  };
+
+  // ✅ NEW: Notify only ONE store (location) in this vote
+  const notifyThisStore = async (location) => {
+    if (!winnerData || !winnerData.vote) return;
+
+    if (!winnerData.vote.hasEnded) {
+      message.warning("You can notify results only after the voting cycle has ended.");
+      return;
+    }
+
+    const storeKey = String(location.locationId || location._id || location.code || "store");
+
+    try {
+      setNotifyingStoreKey(storeKey);
+
+      // ✅ IMPORTANT:
+      // This endpoint must match what you added in voteRoutes.js + voteController.js.
+      // It should accept: { locationId }
+      const res = await axios.post(
+        `${API_BASE}/votes/${winnerData.vote._id}/notify-location-winner`,
+        { locationId: location.locationId }
+      );
+
+      message.success(res.data?.message || `Notified employees of ${location.name} (${location.code})`);
+    } catch (error) {
+      console.error("Notify store error:", error);
+      const errorMessage =
+        error.response?.data?.message || "Failed to notify this store. Please try again.";
+      message.error(errorMessage);
+    } finally {
+      setNotifyingStoreKey(null);
+    }
   };
 
   const handleMarkWinner = (location, nominee) => {
@@ -530,8 +567,18 @@ const VotingManagementPage = () => {
     const voteHasEnded = winnerData.vote.hasEnded;
     const voteIsActive = winnerData.vote.isActive;
 
-    const { name, code, totalVotes, topNominees = [], nominees = [], officialWinner, isTie } =
-      location;
+    const {
+      name,
+      code,
+      totalVotes,
+      topNominees = [],
+      nominees = [],
+      officialWinner,
+      isTie,
+    } = location;
+
+    const storeKey = String(location.locationId || location._id || code || name || "store");
+    const isNotifyingThisStore = notifyingStoreKey === storeKey;
 
     return (
       <Card
@@ -544,13 +591,33 @@ const VotingManagementPage = () => {
           boxShadow: "0 6px 18px rgba(15, 23, 42, 0.06)",
         }}
         title={
-          <Space size={10}>
-            <ShopOutlined style={{ color: "#1d4ed8" }} />
-            <span style={{ fontWeight: 700 }}>{`${name} (${code})`}</span>
-            <Tag style={{ borderRadius: 999 }} color="blue">
-              {totalVotes} votes
-            </Tag>
-          </Space>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+              flexWrap: "wrap",
+            }}
+          >
+            <Space size={10}>
+              <ShopOutlined style={{ color: "#1d4ed8" }} />
+              <span style={{ fontWeight: 700 }}>{`${name} (${code})`}</span>
+              <Tag style={{ borderRadius: 999 }} color="blue">
+                {totalVotes} votes
+              </Tag>
+            </Space>
+
+            {/* ✅ NEW: Per-store notify button */}
+            <Button
+              size="small"
+              icon={isNotifyingThisStore ? <LoadingOutlined /> : <MailOutlined />}
+              onClick={() => notifyThisStore(location)}
+              disabled={!voteHasEnded || isNotifyingThisStore}
+            >
+              {isNotifyingThisStore ? "Notifying..." : "Notify this store"}
+            </Button>
+          </div>
         }
       >
         {/* Winner / current leader */}
@@ -618,6 +685,12 @@ const VotingManagementPage = () => {
           {!voteHasEnded && voteIsActive && (
             <Text type="secondary" style={{ display: "block", marginTop: 10 }}>
               Voting is still active. Showing current leaders based on highest votes so far.
+            </Text>
+          )}
+
+          {!voteHasEnded && (
+            <Text type="secondary" style={{ display: "block", marginTop: 10 }}>
+              Store notification is available after voting ends.
             </Text>
           )}
         </div>
@@ -1298,15 +1371,11 @@ const VotingManagementPage = () => {
               <Form.Item
                 label="Voting Locations"
                 name="locationIds"
-                rules={[
-                  { required: true, message: "Please select at least one location" },
-                ]}
+                rules={[{ required: true, message: "Please select at least one location" }]}
               >
                 <Select
                   mode="multiple"
-                  placeholder={
-                    loadingLocations ? "Loading locations..." : "Select one or more locations"
-                  }
+                  placeholder={loadingLocations ? "Loading locations..." : "Select one or more locations"}
                   onChange={handleLocationsChange}
                   disabled={loadingLocations}
                   showSearch
@@ -1356,12 +1425,8 @@ const VotingManagementPage = () => {
               >
                 <Select
                   mode="multiple"
-                  placeholder={
-                    selectedLocationIds.length === 0 ? "Select locations first" : "Select voters"
-                  }
-                  disabled={
-                    loadingEmployees || loadingLocations || selectedLocationIds.length === 0
-                  }
+                  placeholder={selectedLocationIds.length === 0 ? "Select locations first" : "Select voters"}
+                  disabled={loadingEmployees || loadingLocations || selectedLocationIds.length === 0}
                   showSearch
                   optionFilterProp="children"
                 >
@@ -1391,14 +1456,8 @@ const VotingManagementPage = () => {
               >
                 <Select
                   mode="multiple"
-                  placeholder={
-                    selectedLocationIds.length === 0
-                      ? "Select locations first"
-                      : "Select nominees"
-                  }
-                  disabled={
-                    loadingEmployees || loadingLocations || selectedLocationIds.length === 0
-                  }
+                  placeholder={selectedLocationIds.length === 0 ? "Select locations first" : "Select nominees"}
+                  disabled={loadingEmployees || loadingLocations || selectedLocationIds.length === 0}
                   showSearch
                   optionFilterProp="children"
                 >
@@ -1439,7 +1498,7 @@ const VotingManagementPage = () => {
         </Form>
       </Modal>
 
-      {/* Send Invites Modal (three options: all / selected / notify winners) */}
+      {/* Send Invites Modal */}
       <Modal
         title={currentVoteForInvites ? `Send Email - ${currentVoteForInvites.name}` : "Send Email"}
         open={sendInvitesModalVisible}
@@ -1458,17 +1517,11 @@ const VotingManagementPage = () => {
               border: "1px solid #eef2f7",
             }}
           >
-            <Radio.Group
-              value={sendModeSelection}
-              onChange={(e) => setSendModeSelection(e.target.value)}
-            >
+            <Radio.Group value={sendModeSelection} onChange={(e) => setSendModeSelection(e.target.value)}>
               <Space direction="vertical">
                 <Radio value="all">Send to all voters of this vote</Radio>
                 <Radio value="selected">Send only to selected employees</Radio>
-                <Radio
-                  value="notifyWinners"
-                  disabled={!currentVoteForInvites || !currentVoteForInvites.hasEnded}
-                >
+                <Radio value="notifyWinners" disabled={!currentVoteForInvites || !currentVoteForInvites.hasEnded}>
                   Notify all nominees with winner list
                   {currentVoteForInvites && !currentVoteForInvites.hasEnded && (
                     <span style={{ marginLeft: 6, fontSize: 11, color: "#888" }}>
@@ -1486,7 +1539,6 @@ const VotingManagementPage = () => {
                 Select employees to send email
               </Text>
 
-              {/* UI upgrade: AntD Select instead of raw <select> (logic unchanged) */}
               <Select
                 mode="multiple"
                 style={{ width: "100%" }}
@@ -1511,7 +1563,7 @@ const VotingManagementPage = () => {
         </Space>
       </Modal>
 
-      {/* Winner Modal (per vote, opened from Actions -> Winner) */}
+      {/* Winner Modal */}
       <Modal
         title={currentWinnerVote ? `Winner - ${currentWinnerVote.name}` : "Winner"}
         open={winnerModalVisible}
@@ -1560,11 +1612,7 @@ const VotingManagementPage = () => {
                   <Text type="secondary">Status</Text>
                   <div>
                     <Tag style={{ borderRadius: 999, fontWeight: 600 }}>
-                      {winnerData.vote.isActive
-                        ? "Active"
-                        : winnerData.vote.hasEnded
-                        ? "Ended"
-                        : "Upcoming"}
+                      {winnerData.vote.isActive ? "Active" : winnerData.vote.hasEnded ? "Ended" : "Upcoming"}
                     </Tag>
                   </div>
                 </Col>

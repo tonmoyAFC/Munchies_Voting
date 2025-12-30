@@ -37,27 +37,20 @@ const getEmployees = async (req, res) => {
   try {
     let { page, pageSize, search } = req.query;
 
-    // -------- Build optional search filter --------
     let filter = {};
-    const trimmedSearch =
-      typeof search === "string" ? search.trim() : "";
+    const trimmedSearch = typeof search === "string" ? search.trim() : "";
 
     if (trimmedSearch) {
       const regex = new RegExp(trimmedSearch, "i");
 
-      // Find matching locations by name or code
       const matchingLocations = await Location.find({
         $or: [{ name: regex }, { code: regex }],
       }).select("_id");
 
       const locationIds = matchingLocations.map((loc) => loc._id);
 
-      const orConditions = [
-        { firstName: regex },
-        { lastName: regex },
-      ];
+      const orConditions = [{ firstName: regex }, { lastName: regex }];
 
-      // Also match employees assigned to those locations
       if (locationIds.length > 0) {
         orConditions.push({ locations: { $in: locationIds } });
       }
@@ -65,7 +58,6 @@ const getEmployees = async (req, res) => {
       filter = { $or: orConditions };
     }
 
-    // -------- Pagination (optional) --------
     if (page && pageSize) {
       let currentPage = parseInt(page, 10);
       let perPage = parseInt(pageSize, 10);
@@ -92,7 +84,6 @@ const getEmployees = async (req, res) => {
       });
     }
 
-    // Non-paginated (old behaviour, but still honours search if provided)
     const employees = await Employee.find(filter)
       .populate("locations", "name code")
       .sort({ createdAt: -1 });
@@ -132,9 +123,9 @@ const createEmployee = async (req, res) => {
 
     let locations = [];
     if (Array.isArray(locationIds) && locationIds.length) {
-      locations = await Location.find({
-        _id: { $in: locationIds },
-      }).select("_id");
+      locations = await Location.find({ _id: { $in: locationIds } }).select(
+        "_id"
+      );
     }
 
     if (!locations.length) {
@@ -187,18 +178,14 @@ const updateEmployee = async (req, res) => {
       return res.status(404).json({ message: "Employee not found" });
     }
 
-    // Check for duplicate employeeId / email on other employees
     if (employeeId || email) {
       const query = {
         _id: { $ne: id },
         $or: [],
       };
-      if (employeeId) {
-        query.$or.push({ employeeId: String(employeeId).trim() });
-      }
-      if (email) {
+      if (employeeId) query.$or.push({ employeeId: String(employeeId).trim() });
+      if (email)
         query.$or.push({ email: String(email).trim().toLowerCase() });
-      }
 
       if (query.$or.length) {
         const existing = await Employee.findOne(query);
@@ -226,18 +213,11 @@ const updateEmployee = async (req, res) => {
       employee.locations = locations.map((l) => l._id);
     }
 
-    if (firstName !== undefined) {
-      employee.firstName = String(firstName).trim();
-    }
-    if (lastName !== undefined) {
-      employee.lastName = String(lastName).trim();
-    }
-    if (email !== undefined) {
-      employee.email = String(email).trim().toLowerCase();
-    }
-    if (employeeId !== undefined) {
+    if (firstName !== undefined) employee.firstName = String(firstName).trim();
+    if (lastName !== undefined) employee.lastName = String(lastName).trim();
+    if (email !== undefined) employee.email = String(email).trim().toLowerCase();
+    if (employeeId !== undefined)
       employee.employeeId = String(employeeId).trim();
-    }
 
     await employee.save();
 
@@ -264,9 +244,7 @@ const deleteEmployee = async (req, res) => {
     const { id } = req.params;
 
     const employee = await Employee.findById(id);
-    if (!employee) {
-      return res.status(404).json({ message: "Employee not found" });
-    }
+    if (!employee) return res.status(404).json({ message: "Employee not found" });
 
     await Employee.deleteOne({ _id: id });
 
@@ -282,19 +260,15 @@ const deleteEmployee = async (req, res) => {
 };
 
 // POST /api/employees/bulk-upload
-// CSV REQUIRED: employeeId, firstName, lastName, email, and at least one valid location code
-// This is your existing "create from CSV" logic – kept as-is.
+// (kept as-is)
 const bulkCreateEmployees = async (req, res) => {
   try {
     if (!req.file || !req.file.buffer) {
-      return res.status(400).json({
-        message: "CSV file is required",
-      });
+      return res.status(400).json({ message: "CSV file is required" });
     }
 
     const csvString = req.file.buffer.toString("utf-8");
 
-    // Parse CSV
     let rows = parse(csvString, {
       columns: true,
       skip_empty_lines: true,
@@ -302,16 +276,11 @@ const bulkCreateEmployees = async (req, res) => {
     });
 
     if (!rows.length) {
-      return res.status(400).json({
-        message: "CSV file is empty",
-      });
+      return res.status(400).json({ message: "CSV file is empty" });
     }
 
-    // 🔹 Normalize header keys (remove BOM, trim spaces)
     const normalizeHeaderKey = (key) =>
-      String(key)
-        .replace(/^\uFEFF/, "") // remove BOM if present
-        .trim();
+      String(key).replace(/^\uFEFF/, "").trim();
 
     rows = rows.map((row) => {
       const normalizedRow = {};
@@ -322,12 +291,6 @@ const bulkCreateEmployees = async (req, res) => {
       return normalizedRow;
     });
 
-    console.log(
-      "Bulk CSV - normalized headers:",
-      Object.keys(rows[0] || {})
-    );
-
-    // Collect all location codes from CSV (flexible header names)
     const allCodesSet = new Set();
     rows.forEach((row) => {
       const codesStr = getField(row, [
@@ -355,33 +318,23 @@ const bulkCreateEmployees = async (req, res) => {
 
     const allCodes = Array.from(allCodesSet);
 
-    // Fetch matching locations ONCE and build a lookup map
     const locations = await Location.find({
       code: { $in: allCodes },
     }).select("_id code");
 
     const codeToId = new Map();
     locations.forEach((loc) => {
-      if (loc.code === undefined || loc.code === null) return;
-      const key = String(loc.code).trim().toLowerCase();
-      if (!key) return;
-      codeToId.set(key, loc._id);
+      const key = String(loc.code || "").trim().toLowerCase();
+      if (key) codeToId.set(key, loc._id);
     });
-
-    console.log("Bulk CSV - codes in file:", allCodes);
-    console.log(
-      "Bulk CSV - location codes in DB:",
-      locations.map((l) => String(l.code))
-    );
 
     let created = 0;
     const errors = [];
-    let rowNumber = 1; // data-row counter (not counting header)
+    let rowNumber = 1;
 
     for (const row of rows) {
       const currentRow = rowNumber++;
 
-      // Flexible header matching
       const employeeId = getField(row, [
         "employeeId",
         "EmployeeId",
@@ -428,41 +381,32 @@ const bulkCreateEmployees = async (req, res) => {
         "Store",
       ]);
 
-      // Require ALL fields (including email and at least one code)
       if (!employeeId || !firstName || !lastName || !email || !codesStr) {
-        const reason =
-          "Missing required fields (employeeId, firstName, lastName, email, locationCodes)";
-        console.warn(`Bulk CSV row ${currentRow}: ${reason}`, row);
         errors.push({
           rowNumber: currentRow,
           employeeId,
-          reason,
+          reason:
+            "Missing required fields (employeeId, firstName, lastName, email, locationCodes)",
         });
         continue;
       }
 
-      // Map codes -> location IDs
       const codes = codesStr
         .split(/[;,]/)
         .map((c) => String(c).trim())
         .filter(Boolean);
 
-      let locationIds = [];
+      const locationIds = [];
       codes.forEach((code) => {
-        const key = String(code).trim().toLowerCase();
-        const id = codeToId.get(key);
+        const id = codeToId.get(String(code).toLowerCase());
         if (id) locationIds.push(id);
       });
 
       if (!locationIds.length) {
-        const reason = `No valid locations found for codes "${codesStr}". Codes must match Location.code in the system.`;
-        console.warn(
-          `Bulk CSV row ${currentRow} (employeeId=${employeeId}): ${reason}`
-        );
         errors.push({
           rowNumber: currentRow,
           employeeId,
-          reason,
+          reason: `No valid locations found for codes "${codesStr}". Codes must match Location.code in the system.`,
         });
         continue;
       }
@@ -474,14 +418,10 @@ const bulkCreateEmployees = async (req, res) => {
         $or: [{ employeeId: normalizedEmployeeId }, { email: normalizedEmail }],
       });
       if (existing) {
-        const reason = "Employee with this employeeId or email already exists";
-        console.warn(
-          `Bulk CSV row ${currentRow} (employeeId=${employeeId}): ${reason}`
-        );
         errors.push({
           rowNumber: currentRow,
           employeeId,
-          reason,
+          reason: "Employee with this employeeId or email already exists",
         });
         continue;
       }
@@ -496,32 +436,14 @@ const bulkCreateEmployees = async (req, res) => {
         });
         created++;
       } catch (err) {
-        console.error(
-          `Bulk CSV row ${currentRow} (employeeId=${employeeId}) failed:`,
-          err
-        );
         let reason = err.message;
         if (err.code === 11000) {
-          if (err.keyPattern?.email) {
-            reason = "Email is already in use";
-          } else if (err.keyPattern?.employeeId) {
-            reason = "Employee ID is already in use";
-          }
+          if (err.keyPattern?.email) reason = "Email is already in use";
+          else if (err.keyPattern?.employeeId) reason = "Employee ID is already in use";
         }
-        errors.push({
-          rowNumber: currentRow,
-          employeeId,
-          reason,
-        });
+        errors.push({ rowNumber: currentRow, employeeId, reason });
       }
     }
-
-    console.log("Bulk CSV upload summary:", {
-      totalRows: rows.length,
-      created,
-      failed: errors.length,
-      errors,
-    });
 
     return res.json({
       message: "Bulk upload finished",
@@ -539,8 +461,7 @@ const bulkCreateEmployees = async (req, res) => {
 };
 
 /**
- * NEW: Export all employees as CSV
- * GET /api/employees/export-csv
+ * Export all employees as CSV
  */
 const exportEmployeesCsv = async (req, res) => {
   try {
@@ -549,15 +470,12 @@ const exportEmployeesCsv = async (req, res) => {
       .sort({ createdAt: 1 });
 
     const header = "employeeId,firstName,lastName,email,locationCodes";
-
     const lines = [header];
 
     employees.forEach((emp) => {
       const locationCodes = Array.isArray(emp.locations)
         ? emp.locations
-            .map((loc) =>
-              loc && loc.code !== undefined ? String(loc.code) : ""
-            )
+            .map((loc) => (loc && loc.code !== undefined ? String(loc.code) : ""))
             .filter(Boolean)
             .join(";")
         : "";
@@ -591,38 +509,73 @@ const exportEmployeesCsv = async (req, res) => {
 };
 
 /**
- * NEW: Batch update (or create) employees from CSV
- * POST /api/employees/batch-update
- * Expected headers (exact): employeeId,firstName,lastName,email,locationCodes
+ * ✅ Batch update (or create) employees from CSV
+ *
+ * Matching rules:
+ * 1) Try match by employeeId
+ * 2) If not found -> try match by email
+ *    - If matched by email, allow updating employeeId too (if not taken)
+ * 3) If neither match -> create new employee (requires full data)
+ *
+ * Update rules:
+ * - Update ONLY changed fields
+ * - Skip if no changes
+ * - If locationCodes present but invalid => BLOCK whole row
+ * - Auto detect CSV vs TSV delimiter
+ * - Flexible header names
  */
 const batchUpdateEmployees = async (req, res) => {
   try {
     if (!req.file || !req.file.buffer) {
-      return res.status(400).json({
-        message: "CSV file is required",
-      });
+      return res.status(400).json({ message: "CSV file is required" });
     }
 
-    const csvString = req.file.buffer.toString("utf-8");
+    const raw = req.file.buffer.toString("utf-8");
+    const firstLine = raw.split(/\r?\n/)[0] || "";
 
-    const rows = parse(csvString, {
+    const commaCount = (firstLine.match(/,/g) || []).length;
+    const tabCount = (firstLine.match(/\t/g) || []).length;
+    const delimiter = tabCount > commaCount ? "\t" : ",";
+
+    let rows = parse(raw, {
       columns: true,
       skip_empty_lines: true,
       trim: true,
+      delimiter,
     });
 
     if (!rows.length) {
-      return res.status(400).json({
-        message: "CSV file is empty",
-      });
+      return res.status(400).json({ message: "CSV file is empty" });
     }
 
-    // Collect all location codes from this CSV for lookup
+    const normalizeHeaderKey = (key) =>
+      String(key).replace(/^\uFEFF/, "").trim();
+
+    rows = rows.map((row) => {
+      const normalizedRow = {};
+      Object.keys(row).forEach((key) => {
+        normalizedRow[normalizeHeaderKey(key)] = row[key];
+      });
+      return normalizedRow;
+    });
+
+    // Collect all location codes for lookup
     const allCodesSet = new Set();
     rows.forEach((row) => {
-      const codesStr = row.locationCodes
-        ? String(row.locationCodes).trim()
-        : "";
+      const codesStr = getField(row, [
+        "locationCodes",
+        "locationCode",
+        "LocationCodes",
+        "LocationCode",
+        "Location Codes",
+        "Location Code",
+        "StoreCodes",
+        "StoreCode",
+        "Store Codes",
+        "Store Code",
+        "store",
+        "Store",
+      ]);
       if (!codesStr) return;
 
       codesStr
@@ -640,111 +593,148 @@ const batchUpdateEmployees = async (req, res) => {
 
     const codeToId = new Map();
     locations.forEach((loc) => {
-      if (loc.code === undefined || loc.code === null) return;
-      const key = String(loc.code).trim().toLowerCase();
-      if (!key) return;
-      codeToId.set(key, loc._id);
+      const key = String(loc.code || "").trim().toLowerCase();
+      if (key) codeToId.set(key, loc._id);
     });
 
     let created = 0;
     let updated = 0;
+    let skipped = 0;
     const errors = [];
     let rowNumber = 1;
 
     for (const row of rows) {
       const currentRow = rowNumber++;
 
-      const rawEmployeeId = row.employeeId;
-      const employeeId = rawEmployeeId ? String(rawEmployeeId).trim() : "";
+      const employeeId = getField(row, [
+        "employeeId",
+        "EmployeeId",
+        "Employee ID",
+        "EMPID",
+        "EmpID",
+        "empId",
+      ]);
 
-      if (!employeeId) {
-        const reason = "employeeId is required for batch update";
-        console.warn(`Batch CSV row ${currentRow}: ${reason}`, row);
+      const firstName = getField(row, [
+        "firstName",
+        "FirstName",
+        "First Name",
+        "firstname",
+        "FIRSTNAME",
+      ]);
+      const lastName = getField(row, [
+        "lastName",
+        "LastName",
+        "Last Name",
+        "lastname",
+        "LASTNAME",
+      ]);
+
+      const emailRaw = getField(row, [
+        "email",
+        "Email",
+        "E-mail",
+        "E mail",
+        "Email Address",
+        "emailAddress",
+      ]);
+      const email = emailRaw ? String(emailRaw).trim().toLowerCase() : "";
+
+      const codesStr = getField(row, [
+        "locationCodes",
+        "locationCode",
+        "LocationCodes",
+        "LocationCode",
+        "Location Codes",
+        "Location Code",
+        "StoreCodes",
+        "StoreCode",
+        "Store Codes",
+        "Store Code",
+        "store",
+        "Store",
+      ]);
+
+      if (!employeeId && !email) {
         errors.push({
           rowNumber: currentRow,
-          employeeId,
-          reason,
+          employeeId: "",
+          reason: "Row must have at least employeeId or email to match",
         });
         continue;
       }
 
-      const firstName =
-        row.firstName !== undefined
-          ? String(row.firstName).trim()
-          : undefined;
-      const lastName =
-        row.lastName !== undefined ? String(row.lastName).trim() : undefined;
-      const email =
-        row.email !== undefined
-          ? String(row.email).trim().toLowerCase()
-          : undefined;
-      const codesStr =
-        row.locationCodes !== undefined
-          ? String(row.locationCodes).trim()
-          : undefined;
+      const normalizedEmployeeId = employeeId ? String(employeeId).trim() : "";
 
-      // Try to find existing employee by employeeId
-      let employee = await Employee.findOne({
-        employeeId: employeeId,
-      });
+      // 1) Try match by employeeId
+      let target = null;
+      let matchedBy = "";
 
-      // If not found -> create new (upsert behaviour)
-      if (!employee) {
-        // For creation we require all fields + at least one location code
-        if (!firstName || !lastName || !email || !codesStr) {
-          const reason =
-            "Cannot create new employee – missing one of firstName, lastName, email or locationCodes";
-          console.warn(
-            `Batch CSV row ${currentRow} (employeeId=${employeeId}): ${reason}`,
-            row
-          );
+      if (normalizedEmployeeId) {
+        target = await Employee.findOne({ employeeId: normalizedEmployeeId });
+        if (target) matchedBy = "employeeId";
+      }
+
+      // 2) Fallback match by email if not found by employeeId
+      if (!target && email) {
+        target = await Employee.findOne({ email });
+        if (target) matchedBy = "email";
+      }
+
+      // If still not found -> create new
+      if (!target) {
+        // For creation, require full set
+        if (!normalizedEmployeeId || !firstName || !lastName || !email || !codesStr) {
           errors.push({
             rowNumber: currentRow,
-            employeeId,
-            reason,
+            employeeId: normalizedEmployeeId || "",
+            reason:
+              "Cannot create new employee – missing one of employeeId, firstName, lastName, email or locationCodes",
           });
           continue;
         }
 
-        // Map codes -> location IDs
-        const codes = codesStr
+        // Resolve locations
+        const codes = String(codesStr)
           .split(/[;,]/)
           .map((c) => String(c).trim())
           .filter(Boolean);
 
-        let locationIds = [];
+        const locationIds = [];
         codes.forEach((code) => {
-          const key = String(code).trim().toLowerCase();
-          const id = codeToId.get(key);
+          const id = codeToId.get(String(code).toLowerCase());
           if (id) locationIds.push(id);
         });
 
         if (!locationIds.length) {
-          const reason = `No valid locations found for codes "${codesStr}". Codes must match Location.code in the system.`;
-          console.warn(
-            `Batch CSV row ${currentRow} (employeeId=${employeeId}): ${reason}`
-          );
           errors.push({
             rowNumber: currentRow,
-            employeeId,
-            reason,
+            employeeId: normalizedEmployeeId,
+            reason: `No valid locations found for codes "${codesStr}". Codes must match Location.code in the system.`,
           });
           continue;
         }
 
-        const existingEmailOwner = await Employee.findOne({
-          email: email,
+        // Ensure employeeId not used
+        const existingIdOwner = await Employee.findOne({
+          employeeId: normalizedEmployeeId,
         });
-        if (existingEmailOwner) {
-          const reason =
-            "Cannot create new employee – email already in use by another employee";
-          console.warn(
-            `Batch CSV row ${currentRow} (employeeId=${employeeId}): ${reason}`
-          );
+        if (existingIdOwner) {
           errors.push({
             rowNumber: currentRow,
-            employeeId,
-            reason,
+            employeeId: normalizedEmployeeId,
+            reason: "Cannot create – employeeId already in use",
+          });
+          continue;
+        }
+
+        // Ensure email not used
+        const existingEmailOwner = await Employee.findOne({ email });
+        if (existingEmailOwner) {
+          errors.push({
+            rowNumber: currentRow,
+            employeeId: normalizedEmployeeId,
+            reason: "Cannot create – email already in use",
           });
           continue;
         }
@@ -754,26 +744,19 @@ const batchUpdateEmployees = async (req, res) => {
             firstName,
             lastName,
             email,
-            employeeId,
+            employeeId: normalizedEmployeeId,
             locations: locationIds,
           });
           created++;
         } catch (err) {
-          console.error(
-            `Batch CSV row ${currentRow} (employeeId=${employeeId}) create failed:`,
-            err
-          );
           let reason = err.message;
           if (err.code === 11000) {
-            if (err.keyPattern?.email) {
-              reason = "Email is already in use";
-            } else if (err.keyPattern?.employeeId) {
-              reason = "Employee ID is already in use";
-            }
+            if (err.keyPattern?.email) reason = "Email is already in use";
+            else if (err.keyPattern?.employeeId) reason = "Employee ID is already in use";
           }
           errors.push({
             rowNumber: currentRow,
-            employeeId,
+            employeeId: normalizedEmployeeId,
             reason,
           });
         }
@@ -781,112 +764,141 @@ const batchUpdateEmployees = async (req, res) => {
         continue;
       }
 
-      // UPDATE existing employee
+      // UPDATE existing target
+      const updates = {};
       let changed = false;
 
-      if (firstName && firstName !== employee.firstName) {
-        employee.firstName = firstName;
+      // If matched by email, and CSV employeeId is present & different, update employeeId too
+      if (matchedBy === "email" && normalizedEmployeeId) {
+        if (normalizedEmployeeId !== target.employeeId) {
+          const idOwner = await Employee.findOne({
+            _id: { $ne: target._id },
+            employeeId: normalizedEmployeeId,
+          });
+          if (idOwner) {
+            errors.push({
+              rowNumber: currentRow,
+              employeeId: normalizedEmployeeId,
+              reason:
+                "Cannot update employeeId – already in use by another employee",
+            });
+            continue;
+          }
+
+          updates.employeeId = normalizedEmployeeId;
+          changed = true;
+        }
+      }
+
+      // Names
+      if (firstName && firstName !== target.firstName) {
+        updates.firstName = firstName;
+        changed = true;
+      }
+      if (lastName && lastName !== target.lastName) {
+        updates.lastName = lastName;
         changed = true;
       }
 
-      if (lastName && lastName !== employee.lastName) {
-        employee.lastName = lastName;
-        changed = true;
-      }
-
-      if (email && email !== employee.email) {
+      // Email change (only if provided, different, and not taken)
+      if (email && email !== target.email) {
         const emailOwner = await Employee.findOne({
-          _id: { $ne: employee._id },
-          email: email,
+          _id: { $ne: target._id },
+          email,
         });
         if (emailOwner) {
-          const reason =
-            "Cannot update email – already in use by another employee";
-          console.warn(
-            `Batch CSV row ${currentRow} (employeeId=${employeeId}): ${reason}`
-          );
           errors.push({
             rowNumber: currentRow,
-            employeeId,
-            reason,
+            employeeId: normalizedEmployeeId || target.employeeId,
+            reason: "Cannot update email – already in use by another employee",
           });
           continue;
         }
-        employee.email = email;
+        updates.email = email;
         changed = true;
       }
 
+      // Locations: if codesStr present but invalid => BLOCK whole row
       if (codesStr) {
-        const codes = codesStr
+        const codes = String(codesStr)
           .split(/[;,]/)
           .map((c) => String(c).trim())
           .filter(Boolean);
 
-        let locationIds = [];
+        const locationIds = [];
         codes.forEach((code) => {
-          const key = String(code).trim().toLowerCase();
-          const id = codeToId.get(key);
+          const id = codeToId.get(String(code).toLowerCase());
           if (id) locationIds.push(id);
         });
 
         if (!locationIds.length) {
-          const reason = `No valid locations found for codes "${codesStr}". Codes must match Location.code in the system.`;
-          console.warn(
-            `Batch CSV row ${currentRow} (employeeId=${employeeId}): ${reason}`
-          );
           errors.push({
             rowNumber: currentRow,
-            employeeId,
-            reason,
+            employeeId: normalizedEmployeeId || target.employeeId,
+            reason: `No valid locations found for codes "${codesStr}". Codes must match Location.code in the system.`,
           });
-        } else {
-          employee.locations = locationIds;
+          continue; // block entire row
+        }
+
+        const existingIds = (target.locations || []).map((x) => String(x));
+        const newIds = locationIds.map((x) => String(x));
+
+        const sameLength = existingIds.length === newIds.length;
+        const sameSet =
+          sameLength && existingIds.every((id) => newIds.includes(id));
+
+        if (!sameSet) {
+          updates.locations = locationIds;
           changed = true;
         }
       }
 
       if (!changed) {
-        // Nothing to update; not an error, but we can log it
+        skipped++;
         continue;
       }
 
       try {
-        await employee.save();
+        Object.assign(target, updates);
+        await target.save();
         updated++;
       } catch (err) {
-        console.error(
-          `Batch CSV row ${currentRow} (employeeId=${employeeId}) update failed:`,
-          err
-        );
         let reason = err.message;
         if (err.code === 11000) {
-          if (err.keyPattern?.email) {
-            reason = "Email is already in use";
-          } else if (err.keyPattern?.employeeId) {
-            reason = "Employee ID is already in use";
-          }
+          if (err.keyPattern?.email) reason = "Email is already in use";
+          else if (err.keyPattern?.employeeId) reason = "Employee ID is already in use";
         }
         errors.push({
           rowNumber: currentRow,
-          employeeId,
+          employeeId: normalizedEmployeeId || target.employeeId,
           reason,
         });
       }
     }
 
-    const resultSummary = {
+    const summary = {
       totalRows: rows.length,
       created,
       updated,
+      skipped,
       failed: errors.length,
-      errors,
+      delimiterDetected: delimiter === "\t" ? "TAB (TSV)" : "COMMA (CSV)",
     };
 
-    console.log("Batch update CSV summary:", resultSummary);
+    console.log("✅ Batch update summary:", summary);
+
+    if (errors.length) {
+      console.log("❌ Batch update errors (first 50):");
+      console.table(errors.slice(0, 50));
+    }
 
     return res.json({
       message: "Batch update finished",
-      ...resultSummary,
+      ...summary,
+      errors,
+      meta: {
+        delimiterDetected: delimiter === "\t" ? "TAB (TSV)" : "COMMA (CSV)",
+      },
     });
   } catch (error) {
     console.error("Batch update employees error:", error);
