@@ -76,8 +76,8 @@ const VotingManagementPage = () => {
   const [deletingVoteId, setDeletingVoteId] = useState(null);
 
   // 🔹 Filters
-  const [selectedStoreId, setSelectedStoreId] = useState("all"); // store filter (internal "all" state)
-  const [showCurrentOnly, setShowCurrentOnly] = useState(true); // "Current active" filter
+  const [selectedStoreId, setSelectedStoreId] = useState("all");
+  const [showCurrentOnly, setShowCurrentOnly] = useState(true);
 
   // 🔹 Pagination state (front-end only)
   const [currentPage, setCurrentPage] = useState(1);
@@ -89,8 +89,8 @@ const VotingManagementPage = () => {
   const [currentWinnerVote, setCurrentWinnerVote] = useState(null);
   const [winnerData, setWinnerData] = useState(null);
 
-  // ✅ NEW: per-store notify loading state (inside winner modal)
-  const [notifyingStoreKey, setNotifyingStoreKey] = useState(null);
+  // ✅ NEW: global results announce loading state (single button)
+  const [announcingResults, setAnnouncingResults] = useState(false);
 
   // 🔹 Send-invites modal state
   const [sendInvitesModalVisible, setSendInvitesModalVisible] = useState(false);
@@ -156,13 +156,8 @@ const VotingManagementPage = () => {
 
   const loadingAny = loadingLocations || loadingEmployees || loadingVotes;
 
-  const goBack = () => {
-    navigate("/dashboard");
-  };
-
-  const goToAllVotes = () => {
-    navigate("/voting/all-votes");
-  };
+  const goBack = () => navigate("/dashboard");
+  const goToAllVotes = () => navigate("/voting/all-votes");
 
   const formatDateTimeUK = (value) => {
     if (!value) return "-";
@@ -222,7 +217,6 @@ const VotingManagementPage = () => {
   const handleLocationsChange = (value) => {
     setSelectedLocationIds(value);
 
-    // When locations change, clear voters + nominees selections
     form.setFieldsValue({
       voterIds: [],
       nomineeIds: [],
@@ -238,9 +232,7 @@ const VotingManagementPage = () => {
 
   const handleSelectAllVoters = () => {
     const allIds = filteredEmployees.map((emp) => String(emp._id));
-    form.setFieldsValue({
-      voterIds: allIds,
-    });
+    form.setFieldsValue({ voterIds: allIds });
     message.success("All filtered employees selected as voters");
   };
 
@@ -290,18 +282,16 @@ const VotingManagementPage = () => {
     setFilteredEmployees([]);
   };
 
-  const buildPayloadFromForm = (values) => {
-    return {
-      name: values.name,
-      locationIds: values.locationIds,
-      startAt: values.startAt ? values.startAt.toISOString() : null,
-      endAt: values.endAt ? values.endAt.toISOString() : null,
-      voterIds: values.voterIds,
-      nomineeIds: values.nomineeIds,
-      votePoints: values.votePoints,
-      maxVotesPerVoter: values.maxVotesPerVoter,
-    };
-  };
+  const buildPayloadFromForm = (values) => ({
+    name: values.name,
+    locationIds: values.locationIds,
+    startAt: values.startAt ? values.startAt.toISOString() : null,
+    endAt: values.endAt ? values.endAt.toISOString() : null,
+    voterIds: values.voterIds,
+    nomineeIds: values.nomineeIds,
+    votePoints: values.votePoints,
+    maxVotesPerVoter: values.maxVotesPerVoter,
+  });
 
   const handleSubmitVote = async (values) => {
     try {
@@ -359,18 +349,14 @@ const VotingManagementPage = () => {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard
         .writeText(url)
-        .then(() => {
-          message.success("Vote link copied to clipboard");
-        })
-        .catch(() => {
-          message.error("Failed to copy link");
-        });
+        .then(() => message.success("Vote link copied to clipboard"))
+        .catch(() => message.error("Failed to copy link"));
     } else {
       message.info(`Copy this link: ${url}`);
     }
   };
 
-  // 🔹 Open send-invites modal (three options now)
+  // 🔹 Open send-invites modal
   const handleSendInvites = (vote) => {
     setCurrentVoteForInvites(vote);
     setSendInvitesModalVisible(true);
@@ -385,19 +371,16 @@ const VotingManagementPage = () => {
     setSendModeSelection("all");
   };
 
-  // Employees that are voters of the current vote
   const inviteEligibleEmployees = useMemo(() => {
     if (!currentVoteForInvites) return [];
     const voterIds = new Set((currentVoteForInvites.voters || []).map((id) => String(id)));
     return employees.filter((emp) => voterIds.has(String(emp._id)));
   }, [currentVoteForInvites, employees]);
 
-  // 🔹 Actually send invites / notify winners (respecting mode)
   const confirmSendInvites = async () => {
     if (!currentVoteForInvites) return;
     const voteId = currentVoteForInvites._id;
 
-    // For "selected" mode, ensure at least one employee is selected
     if (sendModeSelection === "selected" && selectedInviteEmployeeIds.length === 0) {
       message.warning("Please select at least one employee.");
       return;
@@ -410,17 +393,13 @@ const VotingManagementPage = () => {
       let res;
 
       if (sendModeSelection === "notifyWinners") {
-        // Existing global behaviour: notify nominees/voters with winner list (your existing endpoint)
+        // Existing endpoint (you already have it)
         res = await axios.post(`${API_BASE}/votes/${voteId}/notify-nominees-winners`);
       } else {
-        // Existing behaviour: send invites to voters (all / selected)
         const payload =
           sendModeSelection === "all"
             ? { sendMode: "all" }
-            : {
-                sendMode: "selected",
-                selectedEmployeeIds: selectedInviteEmployeeIds,
-              };
+            : { sendMode: "selected", selectedEmployeeIds: selectedInviteEmployeeIds };
 
         res = await axios.post(`${API_BASE}/votes/${voteId}/send-invites`, payload);
       }
@@ -433,7 +412,7 @@ const VotingManagementPage = () => {
         message.success(
           msg ||
             (sendModeSelection === "notifyWinners"
-              ? "Nominees notified successfully"
+              ? "Results sent successfully"
               : "Invites sent successfully")
         );
       }
@@ -444,7 +423,7 @@ const VotingManagementPage = () => {
       const errorMessage =
         error.response?.data?.message ||
         (sendModeSelection === "notifyWinners"
-          ? "Failed to notify nominees. Please try again."
+          ? "Failed to send results. Please try again."
           : "Failed to send invites. Please try again.");
       message.error(errorMessage);
     } finally {
@@ -453,9 +432,7 @@ const VotingManagementPage = () => {
     }
   };
 
-  const openReportPage = (vote) => {
-    navigate(`/voting/${vote._id}/report`);
-  };
+  const openReportPage = (vote) => navigate(`/voting/${vote._id}/report`);
 
   // 🔹 Winner modal helpers
   const openWinnerModal = async (vote) => {
@@ -483,40 +460,72 @@ const VotingManagementPage = () => {
     setWinnerModalVisible(false);
     setCurrentWinnerVote(null);
     setWinnerData(null);
-    setNotifyingStoreKey(null);
+    setAnnouncingResults(false);
   };
 
-  // ✅ NEW: Notify only ONE store (location) in this vote
-  const notifyThisStore = async (location) => {
+  // ✅ Detect “already announced” from backend (works with different field names)
+  const isResultsAlreadyAnnounced = (vote) => {
+    if (!vote) return false;
+    return Boolean(
+      vote.resultsNotified ||
+        vote.resultsNotifiedAt ||
+        vote.resultsAnnounced ||
+        vote.resultsAnnouncedAt ||
+        vote.resultsEmailSentAt
+    );
+  };
+
+  // ✅ ONE global announce action (no per-store notify)
+  const announceResultsForVote = () => {
     if (!winnerData || !winnerData.vote) return;
 
     if (!winnerData.vote.hasEnded) {
-      message.warning("You can notify results only after the voting cycle has ended.");
+      message.warning("You can announce results only after the voting cycle has ended.");
       return;
     }
 
-    const storeKey = String(location.locationId || location._id || location.code || "store");
-
-    try {
-      setNotifyingStoreKey(storeKey);
-
-      // ✅ IMPORTANT:
-      // This endpoint must match what you added in voteRoutes.js + voteController.js.
-      // It should accept: { locationId }
-      const res = await axios.post(
-        `${API_BASE}/votes/${winnerData.vote._id}/notify-location-winner`,
-        { locationId: location.locationId }
-      );
-
-      message.success(res.data?.message || `Notified employees of ${location.name} (${location.code})`);
-    } catch (error) {
-      console.error("Notify store error:", error);
-      const errorMessage =
-        error.response?.data?.message || "Failed to notify this store. Please try again.";
-      message.error(errorMessage);
-    } finally {
-      setNotifyingStoreKey(null);
+    if (isResultsAlreadyAnnounced(winnerData.vote)) {
+      message.warning("Results have already been announced for this vote.");
+      return;
     }
+
+    confirm({
+      title: "Announce results?",
+      icon: <ExclamationCircleOutlined />,
+      content:
+        "This will email the results to all employees included in this voting cycle. This can be done only once.",
+      okText: "Yes, announce",
+      cancelText: "Cancel",
+      onOk: async () => {
+        try {
+          setAnnouncingResults(true);
+
+          // ✅ Use your existing endpoint.
+          // Backend should: send to all cycle employees + mark as announced + block second send.
+          const res = await axios.post(
+            `${API_BASE}/votes/${winnerData.vote._id}/notify-nominees-winners`
+          );
+
+          message.success(res.data?.message || "Results announced successfully");
+
+          // Reload winners (so UI can reflect announced state)
+          const refreshed = await axios.get(
+            `${API_BASE}/votes/${winnerData.vote._id}/winners`
+          );
+          setWinnerData(refreshed.data);
+
+          // Reload votes list too
+          await fetchVotes();
+        } catch (error) {
+          console.error("Announce results error:", error);
+          const errorMessage =
+            error.response?.data?.message || "Failed to announce results.";
+          message.error(errorMessage);
+        } finally {
+          setAnnouncingResults(false);
+        }
+      },
+    });
   };
 
   const handleMarkWinner = (location, nominee) => {
@@ -527,7 +536,6 @@ const VotingManagementPage = () => {
       return;
     }
 
-    // Only allow manual selection when there is a tie and nominee is in the top group
     if (!location.isTie || !nominee.isTop || nominee.locationVotes <= 0) {
       message.warning(
         "Manual winner selection is only allowed for tied top nominees in this store."
@@ -548,7 +556,6 @@ const VotingManagementPage = () => {
           });
           message.success("Winner announced successfully");
 
-          // Reload winners for this vote inside the same modal
           const res = await axios.get(`${API_BASE}/votes/${winnerData.vote._id}/winners`);
           setWinnerData(res.data);
         } catch (error) {
@@ -577,9 +584,6 @@ const VotingManagementPage = () => {
       isTie,
     } = location;
 
-    const storeKey = String(location.locationId || location._id || code || name || "store");
-    const isNotifyingThisStore = notifyingStoreKey === storeKey;
-
     return (
       <Card
         key={location.locationId}
@@ -591,36 +595,15 @@ const VotingManagementPage = () => {
           boxShadow: "0 6px 18px rgba(15, 23, 42, 0.06)",
         }}
         title={
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 10,
-              flexWrap: "wrap",
-            }}
-          >
-            <Space size={10}>
-              <ShopOutlined style={{ color: "#1d4ed8" }} />
-              <span style={{ fontWeight: 700 }}>{`${name} (${code})`}</span>
-              <Tag style={{ borderRadius: 999 }} color="blue">
-                {totalVotes} votes
-              </Tag>
-            </Space>
-
-            {/* ✅ NEW: Per-store notify button */}
-            <Button
-              size="small"
-              icon={isNotifyingThisStore ? <LoadingOutlined /> : <MailOutlined />}
-              onClick={() => notifyThisStore(location)}
-              disabled={!voteHasEnded || isNotifyingThisStore}
-            >
-              {isNotifyingThisStore ? "Notifying..." : "Notify this store"}
-            </Button>
-          </div>
+          <Space size={10}>
+            <ShopOutlined style={{ color: "#1d4ed8" }} />
+            <span style={{ fontWeight: 700 }}>{`${name} (${code})`}</span>
+            <Tag style={{ borderRadius: 999 }} color="blue">
+              {totalVotes} votes
+            </Tag>
+          </Space>
         }
       >
-        {/* Winner / current leader */}
         <div
           style={{
             padding: 12,
@@ -687,15 +670,8 @@ const VotingManagementPage = () => {
               Voting is still active. Showing current leaders based on highest votes so far.
             </Text>
           )}
-
-          {!voteHasEnded && (
-            <Text type="secondary" style={{ display: "block", marginTop: 10 }}>
-              Store notification is available after voting ends.
-            </Text>
-          )}
         </div>
 
-        {/* Nominees list */}
         {nominees && nominees.length > 0 && (
           <>
             <Divider style={{ margin: "8px 0 12px" }} />
@@ -800,10 +776,7 @@ const VotingManagementPage = () => {
     );
   };
 
-  // 🔹 Winner History page navigation
-  const goToWinners = () => {
-    navigate("/winners/history");
-  };
+  const goToWinners = () => navigate("/winners/history");
 
   const columns = [
     {
@@ -977,18 +950,15 @@ const VotingManagementPage = () => {
     },
   ];
 
-  // 🔹 Base filtered votes according to store + "current active"
   const filteredVotesBase = useMemo(() => {
     let list = [...votes];
 
-    // Filter by store (location) – internal "all" means no filter
     if (selectedStoreId !== "all") {
       list = list.filter((vote) =>
         (vote.locations || []).some((loc) => String(loc._id) === selectedStoreId)
       );
     }
 
-    // Apply "current active only" filter
     if (showCurrentOnly) {
       list = list.filter((vote) => vote.isActive);
     }
@@ -1001,19 +971,16 @@ const VotingManagementPage = () => {
   const totalActiveVotes = useMemo(() => votes.filter((v) => v.isActive).length, [votes]);
   const totalEndedVotes = useMemo(() => votes.filter((v) => v.hasEnded).length, [votes]);
 
-  // 🔹 Slice filtered votes for the current page
   const paginatedVotes = useMemo(() => {
     const startIndex = (currentPage - 1) * pageSize;
     const endIndex = startIndex + pageSize;
     return filteredVotesBase.slice(startIndex, endIndex);
   }, [filteredVotesBase, currentPage, pageSize]);
 
-  // Reset to first page when filters change
   useEffect(() => {
     setCurrentPage(1);
   }, [selectedStoreId, showCurrentOnly]);
 
-  // 🔹 Grouped-by-store view (based on current page slice)
   const groupedVotes = useMemo(() => {
     if (!paginatedVotes || paginatedVotes.length === 0) return [];
 
@@ -1023,10 +990,7 @@ const VotingManagementPage = () => {
       const locs = Array.isArray(vote.locations) ? vote.locations : [];
       if (locs.length === 0) {
         if (!map.has("no-location")) {
-          map.set("no-location", {
-            location: null,
-            votes: [],
-          });
+          map.set("no-location", { location: null, votes: [] });
         }
         map.get("no-location").votes.push(vote);
       } else {
@@ -1034,10 +998,7 @@ const VotingManagementPage = () => {
           if (!loc || !loc._id) return;
           const locId = String(loc._id);
           if (!map.has(locId)) {
-            map.set(locId, {
-              location: loc,
-              votes: [],
-            });
+            map.set(locId, { location: loc, votes: [] });
           }
           map.get(locId).votes.push(vote);
         });
@@ -1065,7 +1026,6 @@ const VotingManagementPage = () => {
         }}
         bodyStyle={{ padding: 22 }}
       >
-        {/* Header */}
         <div
           style={{
             display: "flex",
@@ -1098,7 +1058,6 @@ const VotingManagementPage = () => {
           </Space>
         </div>
 
-        {/* Stats */}
         <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
           <Col xs={24} sm={12} md={6}>
             <Card
@@ -1173,7 +1132,6 @@ const VotingManagementPage = () => {
           </Col>
         </Row>
 
-        {/* List / Filters */}
         <Card
           type="inner"
           style={{
@@ -1194,7 +1152,6 @@ const VotingManagementPage = () => {
             </Button>
           }
         >
-          {/* Filter Bar */}
           <div
             style={{
               padding: 12,
@@ -1315,14 +1272,7 @@ const VotingManagementPage = () => {
                 </Card>
               ))}
 
-              {/* Global pagination (for all votes list) */}
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "flex-end",
-                  marginTop: 12,
-                }}
-              >
+              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}>
                 <Pagination
                   current={currentPage}
                   pageSize={pageSize}
@@ -1375,7 +1325,9 @@ const VotingManagementPage = () => {
               >
                 <Select
                   mode="multiple"
-                  placeholder={loadingLocations ? "Loading locations..." : "Select one or more locations"}
+                  placeholder={
+                    loadingLocations ? "Loading locations..." : "Select one or more locations"
+                  }
                   onChange={handleLocationsChange}
                   disabled={loadingLocations}
                   showSearch
@@ -1425,7 +1377,9 @@ const VotingManagementPage = () => {
               >
                 <Select
                   mode="multiple"
-                  placeholder={selectedLocationIds.length === 0 ? "Select locations first" : "Select voters"}
+                  placeholder={
+                    selectedLocationIds.length === 0 ? "Select locations first" : "Select voters"
+                  }
                   disabled={loadingEmployees || loadingLocations || selectedLocationIds.length === 0}
                   showSearch
                   optionFilterProp="children"
@@ -1456,7 +1410,11 @@ const VotingManagementPage = () => {
               >
                 <Select
                   mode="multiple"
-                  placeholder={selectedLocationIds.length === 0 ? "Select locations first" : "Select nominees"}
+                  placeholder={
+                    selectedLocationIds.length === 0
+                      ? "Select locations first"
+                      : "Select nominees"
+                  }
                   disabled={loadingEmployees || loadingLocations || selectedLocationIds.length === 0}
                   showSearch
                   optionFilterProp="children"
@@ -1522,7 +1480,7 @@ const VotingManagementPage = () => {
                 <Radio value="all">Send to all voters of this vote</Radio>
                 <Radio value="selected">Send only to selected employees</Radio>
                 <Radio value="notifyWinners" disabled={!currentVoteForInvites || !currentVoteForInvites.hasEnded}>
-                  Notify all nominees with winner list
+                  Notify all employees with results
                   {currentVoteForInvites && !currentVoteForInvites.hasEnded && (
                     <span style={{ marginLeft: 6, fontSize: 11, color: "#888" }}>
                       (available after voting ends)
@@ -1591,8 +1549,8 @@ const VotingManagementPage = () => {
               }}
               bodyStyle={{ padding: 14 }}
             >
-              <Row gutter={[12, 8]}>
-                <Col xs={24} md={10}>
+              <Row gutter={[12, 8]} align="middle">
+                <Col xs={24} md={9}>
                   <Text type="secondary">Vote</Text>
                   <div>
                     <Text strong style={{ fontSize: 14 }}>
@@ -1600,7 +1558,8 @@ const VotingManagementPage = () => {
                     </Text>
                   </div>
                 </Col>
-                <Col xs={24} md={10}>
+
+                <Col xs={24} md={9}>
                   <Text type="secondary">Voting window</Text>
                   <div>
                     <Text>
@@ -1608,7 +1567,8 @@ const VotingManagementPage = () => {
                     </Text>
                   </div>
                 </Col>
-                <Col xs={24} md={4}>
+
+                <Col xs={24} md={3}>
                   <Text type="secondary">Status</Text>
                   <div>
                     <Tag style={{ borderRadius: 999, fontWeight: 600 }}>
@@ -1616,6 +1576,28 @@ const VotingManagementPage = () => {
                     </Tag>
                   </div>
                 </Col>
+
+                <Col xs={24} md={3} style={{ display: "flex", justifyContent: "flex-end" }}>
+                  <Tooltip title="Announce winner">
+                    <Button
+                      size="small"
+                      type="primary"
+                      icon={announcingResults ? <LoadingOutlined /> : <MailOutlined />}
+                      onClick={announceResultsForVote}
+                      disabled={!winnerData.vote.hasEnded || isResultsAlreadyAnnounced(winnerData.vote) || announcingResults}
+                    >
+                      {isResultsAlreadyAnnounced(winnerData.vote) ? "Announced" : announcingResults ? "Sending..." : "Announce"}
+                    </Button>
+                  </Tooltip>
+                </Col>
+
+                {isResultsAlreadyAnnounced(winnerData.vote) && (
+                  <Col xs={24}>
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      Results already announced for this vote. You can’t send it again.
+                    </Text>
+                  </Col>
+                )}
               </Row>
             </Card>
 
