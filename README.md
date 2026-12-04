@@ -2,6 +2,10 @@
 
 Munchies Voting is a web app for organizing employee voting across store locations. It brings employee records, voting invitations, results, and winner announcements into one dashboard.
 
+## Why I built it
+
+I built Munchies Voting to bring employee voting across store locations into one workflow. CSV import lets organizers bring in an existing employee list, and the results report shows participation and vote totals by store. I built the frontend and backend independently.
+
 ## Results preview
 
 ![Voting report showing participation and results by nominee](docs/images/munchies-voting-results.png)
